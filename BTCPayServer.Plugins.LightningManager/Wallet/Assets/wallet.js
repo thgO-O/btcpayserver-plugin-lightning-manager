@@ -3,6 +3,56 @@
     const wallet = document.querySelector('[data-wallet-root]');
     if (!wallet) return;
     const root = wallet.dataset.walletRoot;
+    const navigationStatus = document.querySelector('[data-wallet-navigation-status]');
+    if (navigationStatus) {
+        let pendingLink = null;
+        let pendingTask = 0;
+        const sameWindow = target => !target || target.toLowerCase() === '_self';
+        const sameDocument = url => url.href.split('#')[0] === location.href.split('#')[0];
+        // A submitter attribute, even when empty, overrides the form's own value.
+        const submitterValue = (submitter, name, fallback) => submitter?.hasAttribute(name) ? submitter.getAttribute(name) : fallback;
+        function setStatus(text) { if (navigationStatus.textContent !== text) navigationStatus.textContent = text; }
+        function clearNavigation() {
+            clearTimeout(pendingTask);
+            pendingLink?.removeAttribute('data-pending');
+            pendingLink = null;
+            delete wallet.dataset.navigating;
+            setStatus('');
+        }
+        // Wait one task so listeners later in the propagation path can still cancel the navigation.
+        function queueNavigation(event, link = null) {
+            clearTimeout(pendingTask);
+            pendingTask = setTimeout(() => {
+                if (event.defaultPrevented) return;
+                pendingLink?.removeAttribute('data-pending');
+                pendingLink = link;
+                pendingLink?.setAttribute('data-pending', '');
+                wallet.dataset.navigating = '';
+                setStatus(link?.dataset.walletDestination ? `Opening ${link.dataset.walletDestination}…` : 'Loading…');
+            });
+        }
+        wallet.addEventListener('click', event => {
+            if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            const link = event.target.closest('a[href]');
+            if (!link || link.hasAttribute('download') || link.getAttribute('aria-disabled') === 'true' || !sameWindow(link.target)) return;
+            const url = new URL(link.href);
+            if (url.origin !== location.origin || !['http:', 'https:'].includes(url.protocol)) return;
+            if (sameDocument(url) && link.href.includes('#')) return;
+            queueNavigation(event, link);
+        });
+        wallet.addEventListener('submit', event => {
+            const form = event.target;
+            const submitter = event.submitter;
+            if (event.defaultPrevented || form.matches('.ln-wallet__confirm')) return;
+            if ((submitterValue(submitter, 'formmethod', form.getAttribute('method')) || '').toLowerCase() === 'dialog') return;
+            if (!sameWindow(submitterValue(submitter, 'formtarget', form.getAttribute('target')))) return;
+            const action = new URL(submitter?.hasAttribute('formaction') ? submitter.formAction : form.action);
+            if (action.origin !== location.origin || !['http:', 'https:'].includes(action.protocol)) return;
+            queueNavigation(event);
+        });
+        // Back/forward can restore this document from the BFCache with its pending UI still visible.
+        window.addEventListener('pageshow', clearNavigation);
+    }
     let fiatRate = null;
     let fiatFormat = null;
     let fiatDigits = 0;

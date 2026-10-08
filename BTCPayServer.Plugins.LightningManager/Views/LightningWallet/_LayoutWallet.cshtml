@@ -22,11 +22,15 @@
     <link rel="manifest" href="@(root + "manifest.webmanifest")" />
     <link rel="apple-touch-icon" href="@(root + "assets/icon-192.png")" />
     <link rel="stylesheet" href="@(root + "assets/wallet.css")" />
+    @* Inline so the incoming page reliably opts in before reveal; reloads such as status polling are never animated. *@
+    <style>@@media (prefers-reduced-motion: no-preference) { @@view-transition { navigation: auto; } ::view-transition-group(root) { animation-duration: .18s; } }</style>
     @await RenderSectionAsync("PageHeadContent", false)
 </head>
 <body class="ln-wallet-page">
 <a class="ln-wallet__skip" href="#wallet-content">Skip to content</a>
 <div class="ln-wallet" data-wallet-root="@root">
+    <div class="ln-wallet__progress" aria-hidden="true"></div>
+    <p class="visually-hidden" data-wallet-navigation-status role="status"></p>
     <header class="ln-wallet__header">
         <a class="ln-wallet__brand" href="@(Model.Enabled ? root : root + "settings")">
             <span class="ln-wallet__brand-icon" aria-hidden="true">
@@ -35,14 +39,14 @@
             <span><strong>Lightning Wallet</strong><small>@Model.StoreName</small></span>
         </a>
         <div class="ln-wallet__header-actions">
-            <a class="ln-wallet__icon-button" asp-controller="LightningWallet" asp-action="Settings" asp-route-storeId="@Model.StoreId" permission="@BTCPayServer.Client.Policies.CanModifyStoreSettings" aria-label="Wallet settings" title="Wallet settings" aria-current="@(page == "Settings" ? "page" : null)"><span aria-hidden="true"><vc:icon symbol="settings" /></span></a>
+            <a class="ln-wallet__icon-button" asp-controller="LightningWallet" asp-action="Settings" asp-route-storeId="@Model.StoreId" permission="@BTCPayServer.Client.Policies.CanModifyStoreSettings" aria-label="Wallet settings" title="Wallet settings" data-wallet-destination="Settings" aria-current="@(page == "Settings" ? "page" : null)"><span aria-hidden="true"><vc:icon symbol="settings" /></span></a>
             <a class="ln-wallet__manager" asp-controller="LightningManager" asp-action="Overview" asp-route-storeId="@Model.StoreId" asp-route-cryptoCode="BTC">Manager <span aria-hidden="true"><vc:icon symbol="caret-right" /></span></a>
         </div>
     </header>
     <nav class="ln-wallet__nav" aria-label="Wallet">
         @foreach (var item in navigation)
         {
-            <a href="@(Model.Enabled ? root + item.Path : null)" aria-disabled="@(!Model.Enabled ? "true" : null)" aria-current="@(page == item.Page ? "page" : null)">
+            <a href="@(Model.Enabled ? root + item.Path : null)" aria-disabled="@(!Model.Enabled ? "true" : null)" aria-current="@(page == item.Page ? "page" : null)" data-wallet-destination="@item.Label">
                 <span aria-hidden="true"><vc:icon symbol="@item.Icon" /></span><span>@item.Label</span>
             </a>
         }
