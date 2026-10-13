@@ -172,7 +172,8 @@ Browser hosts
 start with BTCPay's default CSP enabled before the core Playwright helper starts
 its browser. The access case verifies the scanner modal, service worker readiness
 without CSP violations and the offline retry link after reconnecting. CI requires
-all nine cases, including the Manager QR scanner case, and treats skips as failures.
+all ten cases, including the Manager QR scanner and PostgreSQL history pagination
+cases, and treats skips as failures.
 
 The test executable loads a metadata fixture for Chromium's virtual authenticator
 to avoid calls to the external FIDO MDS. Signature, origin, challenge, user ownership

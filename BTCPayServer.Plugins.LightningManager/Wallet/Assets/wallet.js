@@ -221,7 +221,8 @@
                     balance.querySelector('[data-balance-error]').hidden = true;
                 } else {
                     document.querySelector('[data-history-error]').textContent = '';
-                    if (data.map(op => op.id + ':' + op.state + ':' + (op.settledAmountMsat ?? '')).join(';') !== history.dataset.historySnapshot) location.reload();
+                    if (typeof data.snapshot !== 'string') throw new Error();
+                    if (data.snapshot !== history.dataset.historySnapshot) location.reload();
                 }
             } catch {
                 if (balance) {

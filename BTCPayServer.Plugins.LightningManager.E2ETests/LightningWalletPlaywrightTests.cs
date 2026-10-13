@@ -195,6 +195,7 @@ public partial class LightningManagerPlaywrightTests
             }
             await tester.GoToUrl(root + "history");
             await Expect(tester.Page.Locator(".ln-wallet__operation")).ToHaveCountAsync(0);
+            await AssertWalletHistoryAsync(tester, root, storeId);
             await stores.UpdateSetting(storeId, WalletSettings.Key, new WalletSettings { Enabled = false });
             await tester.GoToUrl(root, ignoreResponse: true);
             await Expect(tester.Page.GetByRole(AriaRole.Alert)).ToHaveTextAsync("Wallet Mode is disabled for this store.");
@@ -208,6 +209,60 @@ public partial class LightningManagerPlaywrightTests
             Environment.SetEnvironmentVariable("BTCPAY_PLUGINDIR", previousDirectory);
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    private static async Task AssertWalletHistoryAsync(PlaywrightTester tester, string root, string storeId)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var stores = tester.Server.PayTester.GetService<BTCPayServer.Services.Stores.StoreRepository>();
+        var node = await tester.Server.PayTester.GetService<WalletService>().GetNodeAsync((await stores.FindStore(storeId))!, token);
+        await using (var db = tester.Server.PayTester.GetService<WalletDbContextFactory>().CreateContext())
+        {
+            db.Operations.AddRange(Enumerable.Range(0, 125).Select(i => new WalletOperation
+            {
+                StoreId = storeId, NodeIdentity = node.Identity, PaymentHash = i.ToString("x64"),
+                Direction = i % 2 == 0 ? "Incoming" : "Outgoing", State = "Settled", SettledAmountMsat = 1000,
+                CreatedAt = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero).AddMinutes(i)
+            }));
+            await db.SaveChangesAsync(token);
+        }
+        await tester.GoToUrl(root + "history");
+        var seen = new HashSet<string>();
+        foreach (var count in new[] { 50, 50, 25 })
+        {
+            await Expect(tester.Page.Locator(".ln-wallet__operation")).ToHaveCountAsync(count);
+            foreach (var href in await tester.Page.Locator(".ln-wallet__operation").EvaluateAllAsync<string[]>("rows => rows.map(row => row.href)"))
+                Assert.True(seen.Add(href), "History pages must not repeat an operation.");
+            if (count == 50) await tester.Page.GetByRole(AriaRole.Link, new() { Name = "Older operations", Exact = true }).ClickAsync();
+        }
+        Assert.Equal(125, seen.Count);
+        await Expect(tester.Page.GetByRole(AriaRole.Link, new() { Name = "Older operations", Exact = true })).ToHaveCountAsync(0);
+        await tester.Page.GetByRole(AriaRole.Link, new() { Name = "Newer operations", Exact = true }).ClickAsync();
+        await Expect(tester.Page.Locator(".ln-wallet__operation")).ToHaveCountAsync(50);
+        await tester.Page.Locator("#direction").SelectOptionAsync("Incoming");
+        await tester.Page.Locator("#state").SelectOptionAsync("Settled");
+        await tester.Page.GetByRole(AriaRole.Button, new() { Name = "Apply filters", Exact = true }).ClickAsync();
+        Assert.DoesNotContain("before=", tester.Page.Url, StringComparison.Ordinal);
+        Assert.DoesNotContain("after=", tester.Page.Url, StringComparison.Ordinal);
+        await Expect(tester.Page.Locator(".ln-wallet__operation")).ToHaveCountAsync(50);
+        await tester.Page.GetByRole(AriaRole.Link, new() { Name = "Older operations", Exact = true }).ClickAsync();
+        await Expect(tester.Page.Locator(".ln-wallet__operation")).ToHaveCountAsync(13);
+        var filteredPage = tester.Page.Url;
+        await tester.Page.ReloadAsync();
+        Assert.Equal(filteredPage, tester.Page.Url);
+        await Expect(tester.Page.Locator("#direction")).ToHaveValueAsync("Incoming");
+        await Expect(tester.Page.Locator("#state")).ToHaveValueAsync("Settled");
+        await Expect(tester.Page.Locator(".ln-wallet__operation-icon.is-outgoing")).ToHaveCountAsync(0);
+        var refreshUrl = await tester.Page.Locator("[data-history-url]").GetAttributeAsync("data-history-url");
+        var response = await tester.Page.Context.APIRequest.GetAsync(new Uri(tester.ServerUri, refreshUrl!).ToString());
+        Assert.Equal(200, response.Status);
+        Assert.Equal(await tester.Page.Locator("[data-history-snapshot]").GetAttributeAsync("data-history-snapshot"),
+            JObject.Parse(await response.TextAsync()).Value<string>("snapshot"));
+        await tester.Page.Locator("#state").SelectOptionAsync("Failed");
+        await tester.Page.GetByRole(AriaRole.Button, new() { Name = "Apply filters", Exact = true }).ClickAsync();
+        await Expect(tester.Page.GetByRole(AriaRole.Heading, new() { Name = "No matching operations", Exact = true })).ToBeVisibleAsync();
+        var invalid = await tester.Page.Context.APIRequest.GetAsync(new Uri(tester.ServerUri, root + "history/data?direction=Other").ToString());
+        Assert.Equal(400, invalid.Status);
     }
 
     private static async Task AssertWalletFiatAsync(PlaywrightTester tester, string root, string currency,

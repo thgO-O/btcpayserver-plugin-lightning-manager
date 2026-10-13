@@ -129,8 +129,10 @@ requires permission to modify the store. It is disabled by default.
 
 The wallet shows the connected node's Lightning balance, pays fixed or amountless
 BOLT11 invoices, creates one-hour receiving invoices using the store's private
-route-hint setting, and displays the latest 100
-Wallet Mode operations for the current store and node. Its history does not
+route-hint setting, and displays Wallet Mode operations for the current store
+and node in pages of 50, with incoming/outgoing and status filters. Older and
+newer pages use stable timestamp/ID cursors; refreshes preserve the selected
+filters and page. Its history does not
 include payments made elsewhere. This does not create individual accounts or
 balances: operators authorized for the same node use the same funds. Reported
 balance is not a guarantee of payment or inbound liquidity.

@@ -105,11 +105,14 @@ public sealed class LightningWalletController(
     }
 
     [HttpGet("history")]
-    public async Task<IActionResult> History(CancellationToken cancellationToken)
+    public async Task<IActionResult> History(CancellationToken cancellationToken, string? direction = null, string? state = null,
+        string? before = null, string? after = null)
     {
         var node = await NodeAsync(cancellationToken);
         var model = await ModelAsync(node, cancellationToken);
-        model.Operations = await repository.ListAsync(StoreId, node.Identity, 100, cancellationToken);
+        model.HistoryQuery = WalletHistoryQuery.Parse(direction, state, before, after);
+        model.HistoryPage = await repository.HistoryAsync(StoreId, node.Identity, model.HistoryQuery, cancellationToken);
+        model.Operations = model.HistoryPage.Operations;
         return View(model);
     }
 
@@ -123,12 +126,13 @@ public sealed class LightningWalletController(
     }
 
     [HttpGet("history/data")]
-    public async Task<IActionResult> HistoryData(CancellationToken cancellationToken)
+    public async Task<IActionResult> HistoryData(CancellationToken cancellationToken, string? direction = null, string? state = null,
+        string? before = null, string? after = null)
     {
         var node = await NodeAsync(cancellationToken);
-        var operations = await repository.ListAsync(StoreId, node.Identity, 100, cancellationToken);
-        return Json(operations.Select(x => new { id = x.Id, direction = x.Direction, description = x.Description,
-            amountMsat = x.DisplayAmountMsat, reviewedAmountMsat = x.AmountMsat, settledAmountMsat = x.SettledAmountMsat, feeMsat = x.FeeMsat, state = x.State, createdAt = x.CreatedAt }));
+        var query = WalletHistoryQuery.Parse(direction, state, before, after);
+        var page = await repository.HistoryAsync(StoreId, node.Identity, query, cancellationToken);
+        return Json(new { snapshot = page.Snapshot });
     }
 
     [HttpGet("fiat-rate")]

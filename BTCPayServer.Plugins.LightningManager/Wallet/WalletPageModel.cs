@@ -12,6 +12,8 @@ public sealed class WalletPageModel
     public decimal? BalanceSats { get; set; }
     public string? BalanceError { get; set; }
     public List<WalletOperation> Operations { get; set; } = [];
+    public WalletHistoryQuery HistoryQuery { get; set; } = new();
+    public WalletHistoryPage? HistoryPage { get; set; }
     public SendPreviewViewModel? Preview { get; set; }
     public string? ConfirmationId { get; set; }
     public WalletOperation? Operation { get; set; }
