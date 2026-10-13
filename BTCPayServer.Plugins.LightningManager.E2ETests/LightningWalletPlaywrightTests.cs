@@ -195,7 +195,7 @@ public partial class LightningManagerPlaywrightTests
             }
             await tester.GoToUrl(root + "history");
             await Expect(tester.Page.Locator(".ln-wallet__operation")).ToHaveCountAsync(0);
-            await AssertWalletHistoryAsync(tester, root, storeId);
+            await AssertWalletHistoryAndSharingAsync(tester, root, storeId);
             await stores.UpdateSetting(storeId, WalletSettings.Key, new WalletSettings { Enabled = false });
             await tester.GoToUrl(root, ignoreResponse: true);
             await Expect(tester.Page.GetByRole(AriaRole.Alert)).ToHaveTextAsync("Wallet Mode is disabled for this store.");
@@ -211,7 +211,7 @@ public partial class LightningManagerPlaywrightTests
         }
     }
 
-    private static async Task AssertWalletHistoryAsync(PlaywrightTester tester, string root, string storeId)
+    private static async Task AssertWalletHistoryAndSharingAsync(PlaywrightTester tester, string root, string storeId)
     {
         var token = TestContext.Current.CancellationToken;
         var stores = tester.Server.PayTester.GetService<BTCPayServer.Services.Stores.StoreRepository>();
@@ -263,6 +263,31 @@ public partial class LightningManagerPlaywrightTests
         await Expect(tester.Page.GetByRole(AriaRole.Heading, new() { Name = "No matching operations", Exact = true })).ToBeVisibleAsync();
         var invalid = await tester.Page.Context.APIRequest.GetAsync(new Uri(tester.ServerUri, root + "history/data?direction=Other").ToString());
         Assert.Equal(400, invalid.Status);
+
+        await tester.Page.AddInitScriptAsync("""
+            Object.defineProperty(navigator, 'share', { configurable: true, value: async data => {
+                window.walletSharedData = data;
+                if (window.walletShareError) throw new DOMException('Share test', window.walletShareError);
+            }});
+            Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
+            """);
+        await tester.GoToUrl(root + "receive");
+        await tester.Page.Locator("#amountSats").FillAsync("500");
+        await tester.Page.GetByRole(AriaRole.Button, new() { Name = "Create invoice", Exact = true }).ClickAsync();
+        var share = tester.Page.GetByRole(AriaRole.Button, new() { Name = "Share invoice", Exact = true });
+        await Expect(share).ToBeVisibleAsync();
+        await share.ClickAsync();
+        var data = JObject.Parse(await tester.Page.EvaluateAsync<string>("() => JSON.stringify(window.walletSharedData)"));
+        Assert.Single(data.Properties());
+        Assert.Equal((await tester.Page.Locator("#wallet-invoice").TextContentAsync())!.Trim(), data.Value<string>("text"));
+        await tester.Page.EvaluateAsync("() => window.walletShareError = 'AbortError'");
+        await share.ClickAsync();
+        await Expect(share).ToBeEnabledAsync();
+        await Expect(tester.Page.Locator("[data-share-message]")).ToBeEmptyAsync();
+        await tester.Page.EvaluateAsync("() => window.walletShareError = 'NotAllowedError'");
+        await share.ClickAsync();
+        await Expect(tester.Page.Locator("[data-share-message]")).ToHaveTextAsync("Sharing unavailable. Use Copy invoice instead.");
+        await Expect(tester.Page.GetByRole(AriaRole.Button, new() { Name = "Copy invoice", Exact = true })).ToBeVisibleAsync();
     }
 
     private static async Task AssertWalletFiatAsync(PlaywrightTester tester, string root, string currency,

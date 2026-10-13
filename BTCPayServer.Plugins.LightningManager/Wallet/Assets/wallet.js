@@ -173,6 +173,24 @@
         }, 'wallet-scan-modal', true);
         scan.addEventListener('click', () => bootstrap.Modal.getOrCreateInstance(document.getElementById('wallet-scan-modal')).show());
     }
+    const shareInvoice = document.querySelector('[data-share-invoice]');
+    const invoice = document.getElementById('wallet-invoice');
+    if (shareInvoice && invoice && window.isSecureContext && typeof navigator.share === 'function') {
+        // Share only the public invoice text, never the authenticated operation URL.
+        const data = { text: invoice.textContent.trim() };
+        if (typeof navigator.canShare !== 'function' || navigator.canShare(data)) {
+            shareInvoice.hidden = false;
+            shareInvoice.addEventListener('click', async () => {
+                const message = document.querySelector('[data-share-message]');
+                shareInvoice.disabled = true;
+                message.textContent = '';
+                try { await navigator.share(data); }
+                catch (error) {
+                    if (error.name !== 'AbortError') message.textContent = 'Sharing unavailable. Use Copy invoice instead.';
+                } finally { shareInvoice.disabled = false; }
+            });
+        }
+    }
     const status = document.querySelector('[data-status-url]');
     if (status && status.dataset.final !== 'true') {
         let running = false;

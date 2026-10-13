@@ -157,6 +157,9 @@
 .ln-wallet__status[data-state="Pending"], .ln-wallet__status[data-state="Unknown"], .ln-wallet__status[data-state="Submitting"] { background: color-mix(in srgb, #ffc043 10%, var(--btcpay-body-bg)); }
 .ln-wallet__qr { display: flex; justify-content: center; background: white; border-radius: 1rem; padding: 1rem; width: fit-content; max-width: 100%; margin: 1.5rem auto; }
 .ln-wallet__qr .qr-code { max-width: 100%; height: auto; }
+.ln-wallet__invoice-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
+.ln-wallet__invoice-actions .btn { flex: 1 1 10rem; }
+.ln-wallet [data-share-invoice][hidden] { display: none; }
 .ln-wallet__invoice { overflow-wrap: anywhere; font-size: .6875rem; text-align: left; color: var(--wallet-muted); max-height: 4.5rem; overflow-y: auto; margin: 1rem 0; line-height: 1.65; }
 .ln-wallet__receipt-fee { padding: 1rem 0; font-size: .8125rem; border-bottom: 1px solid var(--wallet-line); margin-top: 1rem; }
 .ln-wallet__setting-row { display: flex; align-items: center; gap: 1.5rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--wallet-line); margin-bottom: 1.5rem; }

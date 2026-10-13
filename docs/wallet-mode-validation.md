@@ -153,6 +153,30 @@ repository's build override; the override was removed.
 The run used the separate disposable `lightning-manager-btcpay245-20261006`
 regtest fixture. No core source was modified.
 
+## History pagination and invoice sharing (2026-10-13)
+
+History now uses pages of 50 with incoming/outgoing and status filters. The
+PostgreSQL query orders by creation time and ID, with older/newer cursors, and
+always scopes the query to the current store and node. The refresh endpoint
+uses the same filters and cursor as the rendered page.
+
+Release and Debug builds passed without warnings or errors; all 303
+deterministic tests passed. Two focused native E2E cases passed: the new
+PostgreSQL history case (3.757 seconds) and the extended wallet access/browser
+case (55.619 seconds). Database checks cover 225 records, timestamp ties,
+forward/backward pagination, combined filters, insertion between page requests,
+status changes and store/node isolation. The browser case traverses 125 records
+and verifies filters, empty results, page preservation and refresh snapshots.
+CI now requires ten native E2E cases.
+
+The browser case also checks invoice-only sharing, cancellation and failure
+messages using a controlled Web Share implementation. The standalone Chromium
+asset checks cover missing/denied sharing support, busy state, copying remaining
+available, small viewports and refresh failures/recovery with filters intact.
+The existing six fiat runtime groups and Chromium fiat checks passed as well.
+Native Android/iPhone share sheets still belong to the physical-device checks
+below; these browser checks replace the platform dialog with controlled responses.
+
 ## Remaining release checks
 
 Physical Android and iPhone validation is pending. Follow the device checklist

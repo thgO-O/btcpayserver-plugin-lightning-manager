@@ -52,7 +52,11 @@
         @if (awaitingPayment)
         {
             <div class="ln-wallet__qr"><vc:qr-code data="@("lightning:" + op.Bolt11)" /></div>
-            <button type="button" class="btn btn-primary w-100" data-clipboard-target="#wallet-invoice"><span aria-hidden="true"><vc:icon symbol="actions-copy" /></span>Copy invoice</button>
+            <div class="ln-wallet__invoice-actions">
+                <button type="button" class="btn btn-primary" data-clipboard-target="#wallet-invoice"><span aria-hidden="true"><vc:icon symbol="actions-copy" /></span>Copy invoice</button>
+                <button type="button" class="btn btn-secondary" data-share-invoice hidden>Share invoice</button>
+            </div>
+            <p data-share-message role="status" class="ln-wallet__inline-error"></p>
             <p id="wallet-invoice" class="ln-wallet__invoice font-monospace" tabindex="0" aria-label="Lightning invoice">@op.Bolt11</p>
             <p class="ln-wallet__help">Expires <time datetime="@op.ExpiresAt?.ToString("O")" data-local-time>@op.ExpiresAt?.ToString("u")</time>. This page updates when paid; your node can still receive after you close it.</p>
         }

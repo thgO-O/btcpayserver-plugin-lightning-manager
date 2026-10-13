@@ -137,6 +137,10 @@ include payments made elsewhere. This does not create individual accounts or
 balances: operators authorized for the same node use the same funds. Reported
 balance is not a guarantee of payment or inbound liquidity.
 
+Receiving invoices offer **Copy invoice** and, on browsers with native sharing
+support, **Share invoice**. Sharing sends only the BOLT11 invoice text to the
+destination you choose; it does not include the authenticated wallet page URL.
+
 Amounts stay in sats, with secondary fiat estimates in the store's default fiat
 currency using its rate rules. Each page loads a quote asynchronously and refreshes
 it once per 30-second cycle while visible, sharing the balance/history timer when
