@@ -11,8 +11,8 @@ namespace BTCPayServer.Plugins.LightningManager.Tests;
 
 public class LightningManagerLndFundingRejectionTests
 {
-    private const string NodeUri =
-        "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798@127.0.0.1:9735";
+    private const string PeerNodeId = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+    private const string NodeUri = PeerNodeId + "@127.0.0.1:9735";
     private const string ReserveError =
         "reserved wallet balance invalidated: transaction would leave insufficient funds for fee bumping anchor channel closings (see debug log for details)";
 
@@ -35,6 +35,38 @@ public class LightningManagerLndFundingRejectionTests
         Assert.Contains("required reserve", model.Result.Message);
         Assert.Contains("Add funds or reduce the channel amount", model.Result.Message);
         Assert.DoesNotContain(message, model.Result.Message);
+    }
+
+    [Fact]
+    public async Task PeerCapacityRejectionExplainsMinimumThroughRealAdapterAndController()
+    {
+        using var http = new HttpClient(new Handler(Error(CapacityError(PeerNodeId, 100000))));
+        var controller = TestControllerFactory.CreateController(CreateContext(http));
+        var preview = Assert.IsType<ChannelsViewModel>(Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(
+            await controller.PreviewChannel("BTC", NodeUri, "100000", "1", CancellationToken.None)).Model);
+        await controller.OpenChannel("BTC", NodeUri, "100000", "1", CancellationToken.None,
+            preview.OpenChannelConfirmationToken);
+        var model = Assert.IsType<ChannelsViewModel>(Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(
+            await controller.Channels("BTC", CancellationToken.None)).Model);
+        Assert.NotNull(model.Result);
+        Assert.False(model.Result.IsSuccess);
+        Assert.False(model.Result.InsufficientOnchainBalance);
+        Assert.Equal("The peer rejected the channel. The usable capacity would be 97,029 sats, below the peer's minimum of 100,000 sats. Increase the channel amount and try again.",
+            model.Result.Message);
+    }
+
+    [Theory]
+    [InlineData("0379be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798", 100000, "")]
+    [InlineData(PeerNodeId, 100001, "")]
+    [InlineData(PeerNodeId, 100000, " followed by timeout after broadcast")]
+    public async Task UnrecognizedPeerCapacityResponsesRemainUnknown(string peerNodeId, int fundingSats, string suffix)
+    {
+        using var http = new HttpClient(new Handler(Error(CapacityError(peerNodeId, fundingSats) + suffix)));
+        var result = await TestLightningManagerServiceFactory.Create()
+            .OpenChannelAsync(CreateContext(http), NodeUri, "100000", "1");
+        Assert.False(result.IsSuccess);
+        Assert.False(result.InsufficientOnchainBalance);
+        Assert.Equal("Channel opening status is unknown. Check the Lightning node before retrying.", result.Message);
     }
 
     [Theory]
@@ -85,6 +117,11 @@ public class LightningManagerLndFundingRejectionTests
             connectionString: "type=lnd-rest;server=https://lnd.example.test/");
 
     private static string Error(string message) => JsonSerializer.Serialize(new { code = 2, message });
+
+    private static string CapacityError(string peerNodeId, int fundingSats) =>
+        $"received funding error from {peerNodeId}: chan_id=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef, " +
+        $"err=You gave bad parameters: channel capacity with funding {fundingSats}sat, reserves 1000sat/1000sat, " +
+        "max_htlc_value_in_flight_msat is 99000000msat, channel capacity is 97029sat, which is below 100000sat";
 
     private sealed class Handler(string response, bool failConnection = false) : HttpMessageHandler
     {

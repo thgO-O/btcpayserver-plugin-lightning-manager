@@ -31,7 +31,7 @@ public sealed class LightningWalletController(
     WalletService wallet, WalletRepository repository, StoreRepository stores,
     ApplicationDbContextFactory users, Fido2Service fido2,
     WalletAuthorizationStore confirmations, TimeProvider clock,
-    PermissionService permissions, UserManager<ApplicationUser> userManager,
+    PermissionService permissions, UserManager<ApplicationUser> userManager, UserService userService,
     RateFetcher rates, DefaultRulesCollection defaultRules, CurrencyNameTable currencies) : Controller
 {
     private string StoreId => HttpContext.GetStoreData().Id;
@@ -49,7 +49,7 @@ public sealed class LightningWalletController(
         if (!freshStore.HasPolicy(UserId, Policies.CanUseLightningNodeInStore, permissions))
             throw new WalletException("Lightning node access is unavailable.");
         var user = await userManager.FindByIdAsync(UserId);
-        if (user is null || user.IsDisabled || user.RequiresApproval)
+        if (user is null || user.RequiresApproval || !await userService.CanLogin(new UserService.CanLoginContext(user)))
             throw new WalletException("Your account cannot access this wallet.");
         var node = await wallet.GetNodeAsync(freshStore, token);
         if (node.Context.IsInternalNode && !await userManager.IsInRoleAsync(user, Roles.ServerAdmin))

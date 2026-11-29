@@ -105,6 +105,10 @@ public class LightningChannelItemViewModel
     public string CapacityDisplay { get; init; } = string.Empty;
     public string LocalBalanceDisplay { get; init; } = string.Empty;
     public string RemoteBalanceDisplay { get; init; } = string.Empty;
+    public bool TracksFundingConfirmations { get; init; }
+    public long? FundingConfirmationHeight { get; init; }
+    public long? FundingConfirmations { get; init; }
+    public long? FundingConfirmationsRemaining { get; init; }
     public bool? IsPending { get; init; }
     public bool IsActive { get; init; }
     public bool? IsPublic { get; init; }

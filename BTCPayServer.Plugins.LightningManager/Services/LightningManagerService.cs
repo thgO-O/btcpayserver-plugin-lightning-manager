@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using BTCPayServer.Lightning;
 using BTCPayServer.Lightning.LND;
 using BTCPayServer.Plugins.LightningManager.ViewModels;
@@ -28,6 +29,12 @@ public sealed class LightningManagerService
     private static readonly Version AffectedPhoenixdAdapterVersion175 = new(1, 7, 5, 0);
     private static readonly TimeSpan DefaultChannelOpenTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PaymentLookupTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ChannelConfirmationLookupTimeout = TimeSpan.FromSeconds(3);
+    private static readonly Regex LndPeerCapacityRejection = new(
+        @"\Areceived funding error from (?<peer>[0-9a-f]{66}): chan_id=[0-9a-f]{64}, err=You gave bad parameters: " +
+        @"channel capacity with funding (?<funding>[0-9]+)sat, reserves [0-9]+sat/[0-9]+sat, " +
+        @"max_htlc_value_in_flight_msat is [0-9]+msat, channel capacity is (?<capacity>[0-9]+)sat, which is below (?<minimum>[0-9]+)sat\z",
+        RegexOptions.NonBacktracking);
     private readonly ILogger<LightningManagerService> _logger;
     private readonly LightningManagerOperationGuard _operationGuard;
     private readonly TimeSpan _channelOpenTimeout;
@@ -616,13 +623,25 @@ public sealed class LightningManagerService
             var pendingStopwatch = Stopwatch.StartNew();
             try
             {
-                var pending = await lnd.SwaggerClient.PendingChannelsAsync(cancellationToken);
-                foreach (var entry in pending.Pending_open_channels ?? [])
+                var pendingOpen = await LndPendingChannels.ReadAsync(lnd.SwaggerClient, cancellationToken);
+                var blockHeight = pendingOpen.Any(pending => pending.Entry.Channel is not null &&
+                                                           pending.Entry.Confirmation_height is > 0 and <= uint.MaxValue)
+                    ? await GetLndBlockHeightAsync(lnd, cancellationToken)
+                    : null;
+
+                foreach (var (entry, remaining) in pendingOpen)
                 {
                     var channel = entry.Channel;
                     if (channel is null)
                         continue;
                     var capacity = Math.Max(0, channel.Capacity);
+                    var confirmationHeight = entry.Confirmation_height is >= 0 and <= uint.MaxValue
+                        ? entry.Confirmation_height
+                        : null;
+                    // The two LND calls can straddle a chain reorganization.
+                    var conflictingTip = blockHeight < confirmationHeight;
+                    if (conflictingTip)
+                        confirmationHeight = null;
                     pendingChannels.Add(new LightningChannelItemViewModel
                     {
                         RemoteNode = channel.Remote_node_pub ?? "Unknown",
@@ -631,6 +650,15 @@ public sealed class LightningManagerService
                             : channel.Channel_point,
                         CapacitySats = capacity,
                         CapacityDisplay = $"{capacity.ToString("#,0", CultureInfo.InvariantCulture)} sats",
+                        TracksFundingConfirmations = true,
+                        FundingConfirmationHeight = confirmationHeight,
+                        FundingConfirmations = confirmationHeight switch
+                        {
+                            0 => 0,
+                            { } height when blockHeight >= height => blockHeight - height + 1,
+                            _ => null
+                        },
+                        FundingConfirmationsRemaining = conflictingTip ? null : remaining,
                         IsPending = true
                     });
                 }
@@ -699,6 +727,26 @@ public sealed class LightningManagerService
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         model.Channels.InsertRange(0, pendingChannels.Where(channel =>
             string.IsNullOrEmpty(channel.ChannelPoint) || confirmedPoints.Add(channel.ChannelPoint)));
+    }
+
+    private async Task<long?> GetLndBlockHeightAsync(LndClient lnd, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(ChannelConfirmationLookupTimeout);
+        try
+        {
+            var info = await lnd.SwaggerClient.GetInfoAsync(timeout.Token).WaitAsync(timeout.Token);
+            return info?.Block_height is >= 0 and <= uint.MaxValue ? info.Block_height : null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogDebug("Could not load the LND block height while listing channels ({ExceptionType}).", exception.GetType().Name);
+            return null;
+        }
     }
 
     internal static bool TryGetExplicitPendingState(LightningChannel channel, out bool? isPending)
@@ -819,13 +867,9 @@ public sealed class LightningManagerService
             return CompleteAction(context, "open-channel", stopwatch, outcome, actionResult);
         }
         catch (SwaggerException exception) when (channelOpeningStarted && context.Client is LndClient &&
-                                                 IsLndReserveRejection(exception))
+                                                 GetLndFundingRejection(exception, request) is { } rejection)
         {
-            return CompleteAction(context, "open-channel", stopwatch, "failed", new ActionResultViewModel
-            {
-                InsufficientOnchainBalance = true,
-                Message = "Insufficient on-chain balance to preserve the node's required reserve. Add funds or reduce the channel amount."
-            }, exception.GetType().Name);
+            return CompleteAction(context, "open-channel", stopwatch, "failed", rejection, exception.GetType().Name);
         }
         catch (NotSupportedException)
         {
@@ -863,22 +907,52 @@ public sealed class LightningManagerService
         }
     }
 
-    private static bool IsLndReserveRejection(SwaggerException exception)
+    private static ActionResultViewModel? GetLndFundingRejection(SwaggerException exception, OpenChannelRequest request)
     {
-        // LND's adapter does not map this explicit funding refusal to CannotAffordFunding.
-        // Match the structured backend response, never arbitrary exception text.
         if (string.IsNullOrWhiteSpace(exception.Response))
-            return false;
+            return null;
+
+        LNDError? lndError;
         try
         {
-            var message = JsonConvert.DeserializeObject<LNDError>(exception.Response)?.Message;
-            return message == "reserved wallet balance invalidated" ||
-                   message?.StartsWith("reserved wallet balance invalidated:", StringComparison.Ordinal) is true;
+            lndError = JsonConvert.DeserializeObject<LNDError>(exception.Response);
         }
         catch (JsonException)
         {
-            return false;
+            return null;
         }
+
+        if (lndError is not { Message: { } message })
+            return null;
+
+        if (message == "reserved wallet balance invalidated" ||
+            message.StartsWith("reserved wallet balance invalidated:", StringComparison.Ordinal))
+        {
+            return new ActionResultViewModel
+            {
+                InsufficientOnchainBalance = true,
+                Message = "Insufficient on-chain balance to preserve the node's required reserve. Add funds or reduce the channel amount."
+            };
+        }
+
+        if (exception.StatusCode != "500" || lndError.Code != 2)
+            return null;
+
+        // Core Lightning rejects this offer during negotiation. Match the RPC error to this request before advising a retry.
+        var match = LndPeerCapacityRejection.Match(message);
+        var funding = request.ChannelAmount.Satoshi;
+        if (!match.Success ||
+            match.Groups["peer"].Value != request.NodeInfo.NodeId.ToString() ||
+            match.Groups["funding"].Value != funding.ToString(CultureInfo.InvariantCulture) ||
+            !long.TryParse(match.Groups["capacity"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var capacity) ||
+            !long.TryParse(match.Groups["minimum"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var minimum) ||
+            capacity > funding || capacity >= minimum)
+        {
+            return null;
+        }
+
+        return Failure(FormattableString.Invariant(
+            $"The peer rejected the channel. The usable capacity would be {capacity:N0} sats, below the peer's minimum of {minimum:N0} sats. Increase the channel amount and try again."));
     }
 
     private static bool TryBuildOpenChannelRequest(

@@ -1,0 +1,94 @@
+const assert = require('node:assert/strict');
+const { randomBytes } = require('node:crypto');
+const { join } = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { chromium } = require('./bin/Debug/net10.0/.playwright/package');
+
+// This test registers an admin and saves settings on a fresh, disposable regtest host.
+const host = 'http://127.0.0.1:49427';
+
+async function waitForHost() {
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+        const response = await fetch(`${host}/register`, {
+            redirect: 'manual', signal: AbortSignal.timeout(2_000)
+        }).catch(() => null);
+        await response?.body?.cancel();
+        if (response?.ok)
+            return;
+
+        await delay(1_000);
+    }
+    throw new Error('BTCPay 2.4.7 regtest host did not serve the registration page.');
+}
+
+(async () => {
+    await waitForHost();
+    const browser = await chromium.launch({ headless: true, timeout: 30_000 });
+    try {
+        const page = await browser.newPage({ locale: 'en-US' });
+        page.setDefaultTimeout(15_000);
+        page.setDefaultNavigationTimeout(20_000);
+        await page.route('**/*', route => new URL(route.request().url()).origin === host
+            ? route.continue()
+            : route.abort());
+
+        const id = randomBytes(8).toString('hex');
+        const password = `Aa!9${randomBytes(20).toString('hex')}`;
+        await page.goto(`${host}/register`);
+        assert.equal(new URL(page.url()).origin, host);
+        await page.locator('#Email').fill(`wallet-smoke-${id}@example.test`);
+        await page.locator('#Password').fill(password);
+        await page.locator('#ConfirmPassword').fill(password);
+        await page.locator('#RegisterButton').click();
+        await page.waitForURL(url => url.origin === host && url.pathname !== '/register');
+
+        await page.goto(`${host}/stores/create`);
+        const version = page.locator('footer.btcpay-footer').getByText(
+            /BTCPay Server v2\.4\.7(?:\+[0-9a-f]+)?(?:\s|$)/i);
+        await version.waitFor();
+        console.log((await version.innerText()).trim());
+
+        await page.locator('#Name').fill(`Wallet smoke ${id}`);
+        await page.locator('#Create').click();
+        await page.waitForURL(url => url.origin === host && /^\/stores\/(?!create$)[^/]+$/.test(url.pathname));
+        const lightning = `${page.url()}/lightning/BTC`;
+        await page.goto(`${lightning}/setup`);
+        await page.locator('label[for="LightningNodeType-Custom"]').click();
+        await page.locator('#ConnectionString').fill('type=lnd-rest;server=http://merchant_lnd:8080/;allowinsecure=true');
+        await page.locator('#page-primary').click();
+        await page.getByText('BTC Lightning node updated.', { exact: true }).waitFor();
+
+        const overview = `${lightning}/manager/overview`;
+        const wallet = `${lightning}/wallet`;
+        const walletPath = new URL(wallet).pathname;
+        const isWalletHome = url => url.origin === host && url.pathname.replace(/\/$/, '') === walletPath;
+        await page.goto(overview);
+        await page.getByRole('link', { name: 'Wallet Mode settings', exact: true }).click();
+        await page.locator('#Enabled').check();
+        await page.getByRole('button', { name: 'Save', exact: true }).click();
+        await page.waitForURL(isWalletHome);
+
+        await page.goto(overview);
+        await page.getByRole('link', { name: 'Open Wallet Mode', exact: true }).click();
+        await page.waitForURL(isWalletHome);
+        await page.getByRole('heading', { name: 'Lightning wallet', exact: true }).waitFor();
+        const balance = page.getByRole('region', { name: 'Lightning balance', exact: true });
+        assert.equal(await balance.getByRole('link', { name: 'Pay', exact: true }).getAttribute('href'),
+            new URL(`${wallet}/send`).pathname);
+        assert.equal(await balance.getByRole('link', { name: 'Receive', exact: true }).getAttribute('href'),
+            new URL(`${wallet}/receive`).pathname);
+        const amount = balance.locator('[data-balance-amount]');
+        await amount.waitFor();
+        assert.match((await amount.innerText()).trim(), /^[\d,]+(?:\.\d{1,3})?$/);
+        if (process.env.TESTS_ARTIFACTS_DIR)
+            await page.screenshot({ path: join(process.env.TESTS_ARTIFACTS_DIR, 'wallet-btcpay-2.4.7.png') });
+
+        console.log('Wallet Mode opened from Lightning Manager with Pay, Receive and a live LND balance.');
+    } finally {
+        await browser.close();
+    }
+})().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

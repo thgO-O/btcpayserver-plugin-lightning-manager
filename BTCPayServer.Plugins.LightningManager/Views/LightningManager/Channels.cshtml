@@ -1,3 +1,9 @@
+@using BTCPayServer
+@using BTCPayServer.Payments
+@using BTCPayServer.Services
+@using NBitcoin
+@inject BTCPayNetworkProvider NetworkProvider
+@inject TransactionLinkProviders TransactionLinks
 @model ChannelsViewModel
 
 @section PageFootContent
@@ -121,9 +127,18 @@ else if (!Model.Capabilities.CanOpenChannel && !Model.Capabilities.CanListChanne
 
 @if (Model.Capabilities.CanListChannels)
 {
-<div class="card mt-4">
+<div class="card mt-4" id="existing-channels">
     <div class="card-body">
-        <h3 class="h5">Existing Channels</h3>
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+            <h3 class="h5 mb-0">Existing Channels</h3>
+            @if (Model.Preview is null && Model.Channels.Any(channel => channel.IsPending is true))
+            {
+                <form asp-action="Channels" asp-route-storeId="@Model.StoreId" asp-route-cryptoCode="@Model.CryptoCode"
+                      method="get" class="mb-0">
+                    <button type="submit" class="btn btn-sm btn-secondary">Refresh status</button>
+                </form>
+            }
+        </div>
         @if (!string.IsNullOrWhiteSpace(Model.ChannelListMessage))
         {
             <div class="alert alert-warning" role="alert">@Model.ChannelListMessage</div>
@@ -172,14 +187,61 @@ else if (!Model.Capabilities.CanOpenChannel && !Model.Capabilities.CanListChanne
                             </div>
                         </div>
 
-                        <div class="text-muted small mt-3 mb-1">Channel point</div>
-                        <div class="font-monospace small text-break">@(channel.ChannelPoint ?? (channel.IsPending is true ? "Pending" : "Unavailable"))</div>
-
                         @if (channel.IsPending is true)
                         {
-                            <p class="text-muted small mt-3 mb-0">Waiting for the funding transaction to confirm. This channel cannot be used for payments yet.</p>
+                            var remaining = channel.FundingConfirmationsRemaining;
+                            var (stage, detail) = channel switch
+                            {
+                                { FundingConfirmations: > 0 and var confirmations } when remaining is null =>
+                                    ($"{confirmations} {(confirmations == 1 ? "funding confirmation" : "funding confirmations")}", "Required confirmations unavailable."),
+                                { FundingConfirmationHeight: > 0 } => ("Funding transaction confirmed", "Channel still opening."),
+                                _ when remaining is 0 => ("Opening channel", ""),
+                                { FundingConfirmations: 0 } => ("Waiting for the first confirmation", "The funding transaction needs to be included in a Bitcoin block."),
+                                { TracksFundingConfirmations: true } => ("Waiting for funding confirmations", "Confirmation count unavailable."),
+                                _ => ("Opening channel", "The node did not report the opening stage.")
+                            };
+                            detail = remaining switch
+                            {
+                                1 => "1 confirmation remaining",
+                                > 1 => $"{remaining} confirmations remaining",
+                                0 => "Waiting for the channel to finish opening.",
+                                _ => detail
+                            };
+                            <div class="mt-3 small">
+                                <div class="fw-semibold">@stage</div>
+                                <div class="text-muted">@detail</div>
+                            </div>
                         }
-                        else
+
+                        @if (channel.ChannelPoint is not null || channel.IsPending is not true)
+                        {
+                            string? transactionLink = null;
+                            if (channel.IsPending is true &&
+                                OutPoint.TryParse(channel.ChannelPoint ?? string.Empty, out var fundingPoint) &&
+                                TransactionLinks.TryGetValue(PaymentTypes.CHAIN.GetPaymentMethodId(Model.CryptoCode), out var provider) &&
+                                (NetworkProvider.NetworkType != ChainName.Regtest || provider.BlockExplorerLink != provider.BlockExplorerLinkDefault))
+                            {
+                                try
+                                {
+                                    transactionLink = provider.GetTransactionLink(fundingPoint!.Hash.ToString());
+                                }
+                                catch (FormatException)
+                                {
+                                    // A malformed explorer template should not hide the channel status.
+                                }
+                            }
+                            <div class="d-flex flex-wrap align-items-baseline gap-2 text-muted small mt-3 mb-1">
+                                <span>Channel point</span>
+                                @if (Uri.TryCreate(transactionLink, UriKind.Absolute, out var explorerUri) &&
+                                     (explorerUri.Scheme == Uri.UriSchemeHttps || explorerUri.Scheme == Uri.UriSchemeHttp))
+                                {
+                                    <a href="@explorerUri.AbsoluteUri" target="_blank" rel="noreferrer noopener">View funding transaction</a>
+                                }
+                            </div>
+                            <div class="font-monospace small text-break">@(channel.ChannelPoint ?? "Unavailable")</div>
+                        }
+
+                        @if (channel.IsPending is not true)
                         {
                             <div class="d-flex justify-content-between align-items-center small text-muted mt-3 mb-2">
                                 <span>Local @localPercentage.ToString("0.#")%</span>

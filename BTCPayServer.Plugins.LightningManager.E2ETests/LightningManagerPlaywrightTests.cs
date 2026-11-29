@@ -201,6 +201,12 @@ public partial class LightningManagerPlaywrightTests(ITestOutputHelper output) :
                 await Expect(pendingCard).ToHaveCountAsync(1);
                 await Expect(pendingCard.GetByText("Pending", new() { Exact = true })).ToBeVisibleAsync();
                 await Expect(pendingCard.GetByText("100,000 sats", new() { Exact = true })).ToBeVisibleAsync();
+                await Expect(pendingCard.GetByText("Waiting for the first confirmation", new() { Exact = true })).ToBeVisibleAsync();
+                await tester.Page.RunAndWaitForResponseAsync(
+                    () => tester.Page.GetByRole(AriaRole.Button, new() { Name = "Refresh status", Exact = true }).ClickAsync(),
+                    response => response.Request.Method == "GET" && new Uri(response.Url).AbsolutePath == ManagerUrl(storeId, "channels"));
+                await Expect(pendingCard.GetByText("Waiting for the first confirmation", new() { Exact = true })).ToBeVisibleAsync();
+                await Expect(pendingCard.GetByText(new Regex("^[1-9][0-9]* confirmations? remaining$"))).ToBeVisibleAsync();
                 await Expect(pendingCard.Locator("[role=progressbar]")).ToHaveCountAsync(0);
                 pendingPoint = await VisibleTextAsync(pendingCard.Locator(".font-monospace").Nth(1));
                 Assert.True(OutPoint.TryParse(pendingPoint, out _));
@@ -415,9 +421,14 @@ public partial class LightningManagerPlaywrightTests(ITestOutputHelper output) :
             return;
         }
 
+        await ConfigureCustomBackendAsync(tester, storeId, EclairConnection);
+    }
+
+    private static async Task ConfigureCustomBackendAsync(PlaywrightTester tester, string storeId, string connection)
+    {
         await tester.GoToUrl($"/stores/{storeId}/lightning/BTC/setup");
         await tester.Page.ClickAsync("label[for=\"LightningNodeType-Custom\"]");
-        await tester.Page.Locator("#ConnectionString").FillAsync(EclairConnection);
+        await tester.Page.Locator("#ConnectionString").FillAsync(connection);
         await tester.ClickPagePrimary();
         await tester.FindAlertMessage(partialText: "BTC Lightning node updated.");
     }
