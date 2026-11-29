@@ -24,9 +24,13 @@ public sealed class LightningManagerService
     private const string PhoenixdAdapterAssemblyName = "BTCPayServer.Lightning.Phoenixd";
     private const string UnknownPaymentStatusMessage =
         "Payment status is unknown. Check the Lightning node before retrying.";
-    private static readonly Version AffectedPhoenixdAdapterVersion = new(1, 7, 1, 0);
-    private static readonly Version AffectedPhoenixdAdapterVersion172 = new(1, 7, 2, 0);
-    private static readonly Version AffectedPhoenixdAdapterVersion175 = new(1, 7, 5, 0);
+    private static readonly Version[] AffectedPhoenixdAdapterVersions =
+    [
+        new(1, 7, 1, 0),
+        new(1, 7, 2, 0),
+        new(1, 7, 5, 0),
+        new(1, 7, 6, 0)
+    ];
     private static readonly TimeSpan DefaultChannelOpenTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PaymentLookupTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ChannelConfirmationLookupTimeout = TimeSpan.FromSeconds(3);
@@ -274,8 +278,7 @@ public sealed class LightningManagerService
                    assemblyName,
                    PhoenixdAdapterAssemblyName,
                    StringComparison.Ordinal) &&
-               (version == AffectedPhoenixdAdapterVersion || version == AffectedPhoenixdAdapterVersion172 ||
-                version == AffectedPhoenixdAdapterVersion175);
+               version is not null && AffectedPhoenixdAdapterVersions.Contains(version);
     }
 
     public bool TryCreateSendPreview(

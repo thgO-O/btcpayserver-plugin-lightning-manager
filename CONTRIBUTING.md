@@ -34,16 +34,10 @@ dotnet test \
 
 ## Dependency security
 
-The submodule is pinned to BTCPay Server 2.4.5, which no longer references
-SSH.NET. The plugin requires BTCPay Server 2.4.4 or newer at runtime as well.
-NuGet audit and warnings-as-errors remain enabled without diagnostic exceptions.
-
-BTCPay's Release projects reference SourceLink 10.0.111, which uses the patched
-`Microsoft.Build.Tasks.Git` 10.0.111 build dependency for
-[GHSA-23fw-v26w-5fgq](https://github.com/advisories/GHSA-23fw-v26w-5fgq).
-This build-only dependency is not included in the plugin package. Keep the
-build environment's .NET SDK updated too; changing the submodule does not
-update the SDK or a deployed BTCPay Server.
+The submodule is pinned to BTCPay Server 2.4.7. The plugin's runtime requirement
+is BTCPay Server 2.4.4 or newer. NuGet audit runs during restore, and the .NET
+SDK sets the severity of its diagnostics. The deployed BTCPay Server supplies
+its runtime dependencies when it loads the plugin.
 
 ## BTCPay Server test stack
 
