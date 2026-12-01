@@ -82,6 +82,24 @@ public class WalletPersistenceTests(ITestOutputHelper output) : UnitTestBase(out
             Capabilities = LightningCapabilities.Full, Client = client
         }, winner.NodeIdentity);
         var wallet = new WalletService(null!, null!, restarted, null!, NullLogger<WalletService>.Instance, null!);
+        // The durable failure remains available when LND's TrackPayment request stalls.
+        handler.StallNextLookup = true;
+        using (var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken))
+        {
+            caller.CancelAfter(TimeSpan.FromSeconds(20));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => wallet.ReconcileAsync(node, failedReceipt, caller.Token));
+            await handler.StalledLookupCancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), caller.Token);
+            Assert.False(caller.IsCancellationRequested);
+        }
+        Assert.False(handler.StallNextLookup);
+        Assert.Equal("Failed", failedReceipt.State);
+        Assert.Equal(winner.FailureReason, failedReceipt.FailureReason);
+        var afterTimeout = await restarted.GetAsync(winner.Id, winner.StoreId, winner.NodeIdentity, TestContext.Current.CancellationToken);
+        Assert.NotNull(afterTimeout);
+        Assert.Equal("Failed", afterTimeout.State);
+        Assert.Equal(winner.FailureReason, afterTimeout.FailureReason);
+
         durable.State = "Submitting";
         await restarted.UpdateAsync(durable, TestContext.Current.CancellationToken);
         handler.State = "FAILED";
@@ -244,14 +262,30 @@ public class WalletPersistenceTests(ITestOutputHelper output) : UnitTestBase(out
     private sealed class PaymentHandler : HttpMessageHandler
     {
         public string State { get; set; } = "SUCCEEDED";
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        public bool StallNextLookup { get; set; }
+        public TaskCompletionSource StalledLookupCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Assert.Contains("/v2/router/track/", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            if (StallNextLookup)
+            {
+                StallNextLookup = false;
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    StalledLookupCancelled.TrySetResult();
+                    throw;
+                }
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(Newtonsoft.Json.JsonConvert.SerializeObject(new
                 { result = new { status = State, payment_hash = new string('a', 64), value_msat = "500000", fee_msat = "1234" } }) + "\n", Encoding.UTF8, "application/json")
-            });
+            };
         }
     }
 }

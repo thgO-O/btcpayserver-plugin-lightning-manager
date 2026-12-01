@@ -18,6 +18,9 @@ namespace BTCPayServer.Plugins.LightningManager.Tests;
 public class WalletNodeIdentityTests
 {
     private const string PublicKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+    private const string LndUrl = "https://lnd.example.test/";
+    private const string LndConnection = "type=lnd-rest;server=" + LndUrl;
+    private static readonly string IdentityJson = JsonConvert.SerializeObject(new { identity_pubkey = PublicKey });
 
     [Theory]
     [InlineData("lnd-rest", false)]
@@ -34,6 +37,124 @@ public class WalletNodeIdentityTests
         var client = new LndClient(new LndSwaggerClient(new LndRestSettings(new Uri("https://lnd.example.test/")), http), Network.RegTest);
         var node = await GetNodeAsync(client, $"type={backend};server=https://lnd.example.test/", CancellationToken.None);
         Assert.Equal("RegTest:" + PublicKey, node.Identity);
+    }
+
+    [Fact]
+    public async Task LndIdentityAcceptsAResponseAfterSixPointThreeSeconds()
+    {
+        using var caller = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var handler = new InfoHandler(async (_, token) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(6.3), token);
+            return JsonContent(IdentityJson);
+        });
+        using var http = new HttpClient(handler);
+
+        var node = await GetNodeAsync(CreateLndClient(http), LndConnection, caller.Token);
+
+        Assert.Equal("RegTest:" + PublicKey, node.Identity);
+        Assert.Equal(1, handler.Calls);
+        Assert.False(caller.IsCancellationRequested);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LndIdentityCancelsStalledLookupsAndRetriesOnce(bool stallBothLookups)
+    {
+        using var caller = new CancellationTokenSource(TimeSpan.FromSeconds(13));
+        var firstCancelled = NewSignal();
+        var secondCancelled = NewSignal();
+        var handler = new InfoHandler(async (call, token) =>
+        {
+            if (call == 1)
+                await StallAsync(firstCancelled, token);
+            else if (stallBothLookups)
+                await StallAsync(secondCancelled, token);
+            return JsonContent(IdentityJson);
+        });
+        using var http = new HttpClient(handler);
+
+        var lookup = GetNodeAsync(CreateLndClient(http), LndConnection, caller.Token);
+        if (stallBothLookups)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lookup);
+            Assert.True(secondCancelled.Task.IsCompletedSuccessfully);
+        }
+        else
+        {
+            Assert.Equal("RegTest:" + PublicKey, (await lookup).Identity);
+        }
+
+        Assert.Equal(2, handler.Calls);
+        Assert.True(firstCancelled.Task.IsCompletedSuccessfully);
+        Assert.False(caller.IsCancellationRequested);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LndIdentityCancelsAndDisposesStalledResponseBodies(bool stallBothBodies)
+    {
+        using var caller = new CancellationTokenSource(TimeSpan.FromSeconds(13));
+        using var firstBody = new StalledContent();
+        using var secondBody = stallBothBodies ? new StalledContent() : null;
+        var handler = new InfoHandler((call, _) =>
+        {
+            if (call == 1)
+                return Task.FromResult<HttpContent>(firstBody);
+
+            Assert.True(firstBody.Cancelled.Task.IsCompletedSuccessfully);
+            Assert.True(firstBody.Disposed);
+            return Task.FromResult<HttpContent>(secondBody is null ? JsonContent(IdentityJson) : secondBody);
+        })
+        {
+            CheckRequest = request =>
+            {
+                Assert.True(request.Headers.TryGetValues("Grpc-Metadata-macaroon", out var authorization));
+                Assert.Equal("deadbeef", Assert.Single(authorization!));
+            }
+        };
+        using var http = new HttpClient(handler);
+
+        var lookup = GetNodeAsync(CreateLndClient(http, [0xde, 0xad, 0xbe, 0xef]), LndConnection, caller.Token)
+            .WaitAsync(caller.Token);
+        if (secondBody is null)
+        {
+            Assert.Equal("RegTest:" + PublicKey, (await lookup).Identity);
+        }
+        else
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lookup);
+            Assert.True(secondBody.Cancelled.Task.IsCompletedSuccessfully);
+            Assert.True(secondBody.Disposed);
+        }
+
+        Assert.Equal(2, handler.Calls);
+        Assert.False(caller.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task LndIdentityDoesNotRetryAfterCallerCancellation()
+    {
+        using var caller = new CancellationTokenSource();
+        var started = NewSignal();
+        var cancelled = NewSignal();
+        var handler = new InfoHandler(async (_, token) =>
+        {
+            started.TrySetResult();
+            await StallAsync(cancelled, token);
+            return JsonContent(IdentityJson);
+        });
+        using var http = new HttpClient(handler);
+
+        var lookup = GetNodeAsync(CreateLndClient(http), LndConnection, caller.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        caller.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lookup);
+        Assert.Equal(1, handler.Calls);
+        Assert.True(cancelled.Task.IsCompletedSuccessfully);
     }
 
     [Theory]
@@ -108,15 +229,68 @@ public class WalletNodeIdentityTests
         return service.GetNodeAsync(new StoreData { Id = context.StoreId }, token);
     }
 
-    private sealed class InfoHandler(string json) : HttpMessageHandler
+    private static LndClient CreateLndClient(HttpClient http, byte[]? macaroon = null)
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        var settings = new LndRestSettings(new Uri(LndUrl)) { Macaroon = macaroon };
+        return new LndClient(new LndSwaggerClient(settings, http), Network.RegTest);
+    }
+
+    private static StringContent JsonContent(string json) => new(json, Encoding.UTF8, "application/json");
+
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static async Task StallAsync(TaskCompletionSource cancelled, CancellationToken token)
+    {
+        try
         {
-            Assert.Equal("/v1/getinfo", request.RequestUri!.AbsolutePath);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json")
-            });
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            cancelled.TrySetResult();
+            throw;
+        }
+    }
+
+    private sealed class InfoHandler(Func<int, CancellationToken, Task<HttpContent>> getContent) : HttpMessageHandler
+    {
+        public InfoHandler(string json) : this((_, _) => Task.FromResult<HttpContent>(JsonContent(json))) { }
+
+        public int Calls { get; private set; }
+        public Action<HttpRequestMessage>? CheckRequest { get; init; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal(LndUrl + "v1/getinfo", request.RequestUri!.AbsoluteUri);
+            CheckRequest?.Invoke(request);
+            var content = await getContent(++Calls, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        }
+    }
+
+    private sealed class StalledContent : HttpContent
+    {
+        public TaskCompletionSource Cancelled { get; } = NewSignal();
+        public bool Disposed { get; private set; }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            throw new NotSupportedException("The response body must be read with a cancellation token.");
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken) =>
+            StallAsync(Cancelled, cancellationToken);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Disposed = true;
+            base.Dispose(disposing);
         }
     }
 }

@@ -11,6 +11,7 @@ using BTCPayServer.Services;
 using BTCPayServer.Services.Stores;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Newtonsoft.Json;
 
 namespace BTCPayServer.Plugins.LightningManager.Wallet;
 
@@ -24,6 +25,10 @@ public sealed class WalletService(
     ILogger<WalletService> logger,
     IHostApplicationLifetime lifetime)
 {
+    private static readonly TimeSpan LndIdentityFirstAttemptTimeout = TimeSpan.FromSeconds(7);
+    private static readonly TimeSpan LndIdentityLookupTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan PaymentLookupTimeout = TimeSpan.FromSeconds(10);
+
     public static bool Supports(StoreLightningManagerContext context) => context.IsConfigured &&
         context.BackendType is "clightning" or "lnd-rest" or "lnd-grpc";
 
@@ -35,11 +40,38 @@ public sealed class WalletService(
         var pubkey = context.Client switch
         {
             CLightningClient cln => (await cln.GetInfoAsync(token)).Id,
-            LndClient lnd => (await lnd.SwaggerClient.GetInfoAsync(token)).Identity_pubkey,
+            LndClient lnd => await GetLndIdentityAsync(lnd, token),
             _ => null
         };
         if (string.IsNullOrEmpty(pubkey)) throw new WalletException("The Lightning node identity is unavailable.");
         return new WalletNode(context, $"{context.Network!.NBitcoinNetwork.Name}:{new PubKey(pubkey)}", store.GetStoreBlob().LightningPrivateRouteHints);
+    }
+
+    private static async Task<string?> GetLndIdentityAsync(LndClient lnd, CancellationToken token)
+    {
+        using var lookup = CancellationTokenSource.CreateLinkedTokenSource(token);
+        lookup.CancelAfter(LndIdentityLookupTimeout);
+        using var firstAttempt = CancellationTokenSource.CreateLinkedTokenSource(lookup.Token);
+        firstAttempt.CancelAfter(LndIdentityFirstAttemptTimeout);
+        try
+        {
+            return await ReadIdentityAsync(firstAttempt.Token);
+        }
+        catch (OperationCanceledException) when (firstAttempt.IsCancellationRequested &&
+                                                 !lookup.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            return await ReadIdentityAsync(lookup.Token);
+        }
+
+        async Task<string?> ReadIdentityAsync(CancellationToken attemptToken)
+        {
+            // The bundled GetInfo reads the response body without a cancellation token.
+            var body = LndRestGet.TryReadAsync(lnd.SwaggerClient, "/v1/getinfo", attemptToken);
+            var info = body is null
+                ? await lnd.SwaggerClient.GetInfoAsync(attemptToken).WaitAsync(attemptToken)
+                : JsonConvert.DeserializeObject<LnrpcGetInfoResponse>(await body);
+            return info?.Identity_pubkey;
+        }
     }
 
     public SendPreviewViewModel Preview(WalletNode node, string? bolt11, string? amount, string? maxFee)
@@ -80,13 +112,9 @@ public sealed class WalletService(
         repository.RequireReady();
         // Do not import a payment already made elsewhere or resubmit an in-flight hash.
         // This lookup is advisory; the durable claim and settlement lookup still cover races.
-        using (var lookup = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping))
-        {
-            lookup.CancelAfter(TimeSpan.FromSeconds(10));
-            var existing = await node.Context.Client!.GetPayment(validated.PaymentHash, lookup.Token).WaitAsync(lookup.Token);
-            if (existing is not null && existing.Status != LightningPaymentStatus.Failed)
-                throw new WalletException("This payment is already recorded or known to the node. Check its status before retrying.");
-        }
+        var existing = await LookupPaymentAsync(node, validated.PaymentHash, lifetime.ApplicationStopping);
+        if (existing is not null && existing.Status != LightningPaymentStatus.Failed)
+            throw new WalletException("This payment is already recorded or known to the node. Check its status before retrying.");
         var operation = new WalletOperation
         {
             StoreId = node.Context.StoreId, UserId = userId, NodeIdentity = node.Identity,
@@ -163,6 +191,13 @@ public sealed class WalletService(
         return await node.Context.Client!.GetInvoice(invoiceId, token);
     }
 
+    private static async Task<LightningPayment?> LookupPaymentAsync(WalletNode node, string paymentHash, CancellationToken token)
+    {
+        using var lookup = CancellationTokenSource.CreateLinkedTokenSource(token);
+        lookup.CancelAfter(PaymentLookupTimeout);
+        return await node.Context.Client!.GetPayment(paymentHash, lookup.Token).WaitAsync(lookup.Token);
+    }
+
     public async Task<WalletOperation> ReconcileAsync(WalletNode node, WalletOperation operation, CancellationToken token)
     {
         if (!operation.RequiresReconciliation || operation.NodeIdentity != node.Identity) return operation;
@@ -186,7 +221,7 @@ public sealed class WalletService(
         }
         else
         {
-            var payment = await node.Context.Client!.GetPayment(operation.PaymentHash, token);
+            var payment = await LookupPaymentAsync(node, operation.PaymentHash, token);
             if (operation.State == "Settled" && (payment?.Status != LightningPaymentStatus.Complete || payment.Amount is null))
             {
                 await repository.DeferAsync(operation.Id, token);

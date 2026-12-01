@@ -496,6 +496,14 @@ public sealed class LightningManagerService
                     Result = Failure(UnknownPaymentStatusMessage),
                     Payment = details
                 },
+                // These LND router codes come from a terminal payment failure.
+                PayResult.CouldNotFindRoute when IsLndBackend(context) &&
+                    payResponse.ErrorDetail is "FAILURE_REASON_NO_ROUTE" or "FAILURE_REASON_INSUFFICIENT_BALANCE" => new SendExecutionResult
+                {
+                    Result = Failure(failureReason!),
+                    FailureReason = failureReason,
+                    Payment = CreatePaymentDetails(preview, knownPayment, payResponse, LightningPaymentStatus.Failed)
+                },
                 PayResult.CouldNotFindRoute => new SendExecutionResult
                 {
                     Result = Failure(failureReason ?? "No route to the invoice destination was found.")

@@ -851,6 +851,27 @@ public class LightningManagerServiceTests
     }
 
     [Theory]
+    [InlineData("FAILURE_REASON_NO_ROUTE", "No route to the invoice destination was found.")]
+    [InlineData("FAILURE_REASON_INSUFFICIENT_BALANCE", "The node reported insufficient spendable Lightning balance.")]
+    public async Task SendAsync_PreservesTerminalLndRouteFailureWhenLookupTimesOut(string code, string expected)
+    {
+        var client = new FakeLightningClient
+        {
+            PayBolt11Handler = (_, _) => Task.FromResult(new PayResponse(PayResult.CouldNotFindRoute, code)),
+            GetPaymentHandler = (_, _) => throw new TimeoutException()
+        };
+        var context = TestContextFactory.CreateConfigured(LightningCapabilities.Full, client,
+            connectionString: "type=lnd-rest;server=https://example.com/");
+
+        var result = await _service.SendAsync(context, TestInvoiceData.FixedAmountBolt11, null, null);
+
+        Assert.False(result.Result.IsSuccess);
+        Assert.Equal(LightningPaymentStatus.Failed, result.Payment!.Status);
+        Assert.Equal(expected, result.FailureReason);
+        Assert.Equal(expected, result.Result.Message);
+    }
+
+    [Theory]
     [InlineData("FAILURE_REASON_NEW_CODE")]
     [InlineData("FAILURE_REASON_NO_ROUTE;macaroon=secret;server=http://127.0.0.1")]
     [InlineData("insufficient balance: macaroon=secret")]
