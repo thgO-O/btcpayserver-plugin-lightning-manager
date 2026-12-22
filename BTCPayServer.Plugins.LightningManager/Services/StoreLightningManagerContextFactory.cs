@@ -81,7 +81,28 @@ public sealed class StoreLightningManagerContextFactory : IStoreLightningManager
             return CreateUnavailableContext(store, cryptoCode, "Lightning is not configured for this store.");
         }
 
-        if (config.GetExternalLightningUrl() is { } connectionString)
+        var connectionString = config.GetExternalLightningUrl();
+        var isInternalNode = false;
+        if (connectionString is null)
+        {
+            if (!config.IsInternalNode)
+            {
+                return CreateUnavailableContext(store, cryptoCode, "Lightning configuration is invalid.");
+            }
+
+            isInternalNode = true;
+            if (!_lightningNetworkOptions.Value.InternalLightningByCryptoCode.TryGetValue(cryptoCode, out connectionString))
+            {
+                return CreateUnavailableContext(
+                    store,
+                    cryptoCode,
+                    "BTCPay Server's internal BTC Lightning node is not configured.",
+                    isInternalNode: true);
+            }
+        }
+
+        const string unsupportedInternal = "BTCPay Server's internal Lightning backend is not supported by Lightning Manager.";
+        try
         {
             var capabilities = LightningCapabilityService.GetCapabilities(connectionString);
             if (!capabilities.HasAny)
@@ -89,76 +110,26 @@ public sealed class StoreLightningManagerContextFactory : IStoreLightningManager
                 return CreateUnavailableContext(
                     store,
                     cryptoCode,
-                    "Lightning backend is not supported by Lightning Manager.");
+                    isInternalNode ? unsupportedInternal : "Lightning backend is not supported by Lightning Manager.",
+                    isInternalNode);
             }
 
-            var backendType = LightningBackendTypes.TryGet(connectionString);
-            try
-            {
-                var client = config.CreateLightningClient(network, _lightningNetworkOptions.Value, _lightningClientFactory);
-                return new StoreLightningManagerContext
-                {
-                    StoreId = store.Id,
-                    CryptoCode = cryptoCode,
-                    Network = network,
-                    Client = client,
-                    BackendType = backendType,
-                    BackendFingerprint = LightningBackendTypes.GetFingerprint(connectionString),
-                    BackendIdentityFingerprint = LightningBackendTypes.GetIdentityFingerprint(connectionString),
-                    Capabilities = capabilities,
-                    DisplayName = client.GetDisplayName(connectionString),
-                    NodeHost = client.GetServerUri(connectionString)?.Host
-                };
-            }
-            catch (Exception)
-            {
-                return CreateUnavailableContext(store, cryptoCode, "Lightning backend unavailable.");
-            }
-        }
-
-        if (!config.IsInternalNode)
-        {
-            return CreateUnavailableContext(store, cryptoCode, "Lightning configuration is invalid.");
-        }
-
-        if (!_lightningNetworkOptions.Value.InternalLightningByCryptoCode.TryGetValue(
-                cryptoCode,
-                out var internalConnection))
-        {
-            return CreateUnavailableContext(
-                store,
-                cryptoCode,
-                "BTCPay Server's internal BTC Lightning node is not configured.",
-                isInternalNode: true);
-        }
-
-        try
-        {
-            var capabilities = LightningCapabilityService.GetCapabilities(internalConnection);
-            var backendType = LightningBackendTypes.TryGet(internalConnection);
-            if (!capabilities.HasAny || string.IsNullOrEmpty(backendType))
-            {
-                return CreateUnavailableContext(
-                    store,
-                    cryptoCode,
-                    "BTCPay Server's internal Lightning backend is not supported by Lightning Manager.",
-                    isInternalNode: true);
-            }
-
-            var internalClient = config.CreateLightningClient(network, _lightningNetworkOptions.Value, _lightningClientFactory);
+            var client = config.CreateLightningClient(network, _lightningNetworkOptions.Value, _lightningClientFactory);
+            var displayName = client.GetDisplayName(connectionString);
             return new StoreLightningManagerContext
             {
                 StoreId = store.Id,
                 CryptoCode = cryptoCode,
                 Network = network,
-                Client = internalClient,
-                BackendType = backendType,
-                BackendFingerprint = LightningBackendTypes.GetFingerprint($"internal:{internalConnection}"),
-                BackendIdentityFingerprint = LightningBackendTypes.GetIdentityFingerprint(internalConnection),
+                Client = client,
+                BackendType = LightningBackendTypes.TryGet(connectionString),
+                BackendFingerprint = LightningBackendTypes.GetFingerprint(
+                    isInternalNode ? $"internal:{connectionString}" : connectionString),
+                BackendIdentityFingerprint = LightningBackendTypes.GetIdentityFingerprint(connectionString),
                 Capabilities = capabilities,
-                DisplayName = $"{internalClient.GetDisplayName(internalConnection)} · Internal",
-                NodeHost = internalClient.GetServerUri(internalConnection)?.Host,
-                IsInternalNode = true
+                DisplayName = isInternalNode ? $"{displayName} · Internal" : displayName,
+                NodeHost = client.GetServerUri(connectionString)?.Host,
+                IsInternalNode = isInternalNode
             };
         }
         catch (Exception)
@@ -166,8 +137,8 @@ public sealed class StoreLightningManagerContextFactory : IStoreLightningManager
             return CreateUnavailableContext(
                 store,
                 cryptoCode,
-                "BTCPay Server's internal Lightning backend is not supported by Lightning Manager.",
-                isInternalNode: true);
+                isInternalNode ? unsupportedInternal : "Lightning backend unavailable.",
+                isInternalNode);
         }
     }
 

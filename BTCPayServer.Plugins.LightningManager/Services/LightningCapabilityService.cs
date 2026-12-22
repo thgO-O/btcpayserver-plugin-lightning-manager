@@ -149,6 +149,8 @@ internal static class LightningBackendTypes
 
         return backendType switch
         {
+            // CLN REST appends a missing slash before resolving v1/ under the proxy path.
+            CLightning => server.AbsoluteUri.EndsWith('/') ? server.AbsoluteUri : server.AbsoluteUri + "/",
             LndRest => server.AbsoluteUri.TrimEnd('/'),
             Eclair or Phoenixd => new Uri(server, ".").AbsoluteUri,
             _ => normalized

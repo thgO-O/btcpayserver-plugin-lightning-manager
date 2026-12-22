@@ -249,6 +249,12 @@ public class LightningCapabilityServiceTests
 
     [Theory]
     [InlineData(
+        "type=clightning;server=https://node.example/proxy-a;runefilepath=/rune",
+        "type=clightning;server=https://node.example/proxy-b;runefilepath=/rune")]
+    [InlineData(
+        "type=clightning;server=https://node.example/proxy/;runefilepath=/rune",
+        "type=clightning;server=https://node.example/proxy//;runefilepath=/rune")]
+    [InlineData(
         "type=lnd-rest;server=https://node.example/proxy-a;macaroon=AABB",
         "type=lnd-rest;server=https://node.example/proxy-b;macaroon=AABB")]
     [InlineData(
