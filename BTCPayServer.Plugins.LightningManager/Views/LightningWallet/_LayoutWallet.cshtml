@@ -4,7 +4,7 @@
 @{
     Layout = null;
     Csp.Add("worker-src", "'self'");
-    var root = Url.Action("Home", "LightningWallet", new { storeId = Model.StoreId })!.TrimEnd('/') + "/";
+    var root = Url.LightningWalletRoot(Model.StoreId);
     var page = ViewData["WalletPage"] as string ?? "Home";
     var navigation = new[] { (Page: "Home", Path: "", Icon: "wallet-wallet", Label: "Home"),
         (Page: "Send", Path: "send", Icon: "payment-send", Label: "Pay"),

@@ -123,18 +123,13 @@ internal class FakeLightningClient : ILightningClient
         ListChannelsHandler is null ? throw new NotSupportedException() : ListChannelsHandler(cancellation);
 }
 
-internal sealed class ConnectionStringLightningClient(string connectionString) : FakeLightningClient
-{
-    public override string ToString()
-    {
-        return connectionString;
-    }
-}
-
 internal sealed class FakeHttpClientFactory : IHttpClientFactory
 {
+    public string? LastClientName { get; private set; }
+
     public HttpClient CreateClient(string name)
     {
+        LastClientName = name;
         return new HttpClient();
     }
 }

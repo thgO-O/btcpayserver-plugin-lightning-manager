@@ -6,6 +6,7 @@ using BTCPayServer.Fido2;
 using BTCPayServer.Fido2.Models;
 using BTCPayServer.Lightning;
 using BTCPayServer.Plugins.LightningManager.Filters;
+using BTCPayServer.Plugins.LightningManager.Services;
 using BTCPayServer.Plugins.LightningManager.Wallet;
 using BTCPayServer.Services;
 using BTCPayServer.Services.Stores;
@@ -85,12 +86,17 @@ public sealed class LightningWalletController(
             await wallet.GetNodeAsync(HttpContext.GetStoreData(), cancellationToken);
         }
         await stores.UpdateSetting(StoreId, WalletSettings.Key, new WalletSettings { Enabled = enabled });
-        return RedirectToAction(enabled ? nameof(Home) : nameof(Settings), new { storeId = StoreId });
+        return enabled
+            ? LocalRedirect(Url.LightningWalletRoot(StoreId))
+            : RedirectToAction(nameof(Settings), new { storeId = StoreId });
     }
 
     [HttpGet("")]
     public async Task<IActionResult> Home(CancellationToken cancellationToken)
     {
+        if (Request.Path.Value?.EndsWith('/') == false)
+            return LocalRedirect(Url.LightningWalletRoot(StoreId) + Request.QueryString);
+
         var node = await NodeAsync(cancellationToken);
         var model = await ModelAsync(node, cancellationToken);
         model.Operations = await repository.ListAsync(StoreId, node.Identity, 5, cancellationToken);
@@ -204,7 +210,7 @@ public sealed class LightningWalletController(
         var entry = confirmations.Consume(confirmationId, UserId, StoreId, node.Identity, node.Context.BackendFingerprint);
         if (entry is null) throw new WalletException("Invalid, expired or already used payment confirmation.");
         var result = await fido2.CompleteLogin(UserId, assertion, entry.Options, passKey: true);
-        if (result is not Fido2Service.LoginResult.Success success || success.User.Id != UserId)
+        if (result is not Fido2Service.LoginResult.Success success || success.UserId != UserId)
             throw new WalletException("Passkey verification failed. Review the payment again.");
         if (entry.ExpiresAt <= clock.GetUtcNow())
             throw new WalletException("This confirmation expired. Review the payment again.");

@@ -46,8 +46,8 @@ public partial class LightningManagerPlaywrightTests
             await tester.GoToUrl(root + "settings");
             await tester.Page.Locator("#Enabled").CheckAsync();
             await tester.Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
-            Assert.Contains(root.TrimEnd('/'), tester.Page.Url, StringComparison.Ordinal);
             await Expect(tester.Page.Locator(".ln-wallet__balance strong")).ToBeVisibleAsync();
+            Assert.Equal(root, new Uri(tester.Page.Url).AbsolutePath);
             var fiatStores = tester.Server.PayTester.GetService<BTCPayServer.Services.Stores.StoreRepository>();
             var fiatStore = (await fiatStores.FindStore(storeId))!;
             var fiatBlob = fiatStore.GetStoreBlob();
@@ -97,8 +97,11 @@ public partial class LightningManagerPlaywrightTests
             var credentials = await authenticator.SendAsync("WebAuthn.getCredentials", new Dictionary<string, object> { ["authenticatorId"] = authenticatorId! });
             var adminCredentialId = credentials!.Value.GetProperty("credentials")[0].GetProperty("credentialId").GetString();
 
-            await tester.GoToUrl(root);
-            await tester.Page.EvaluateAsync("() => navigator.serviceWorker.ready.then(() => new Promise(resolve => navigator.serviceWorker.controller ? resolve() : navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true })))");
+            await tester.GoToUrl(ManagerUrl(storeId, "overview"));
+            await tester.Page.GetByRole(AriaRole.Link, new() { Name = "Open Wallet Mode", Exact = true }).ClickAsync();
+            await Expect(tester.Page.Locator(".ln-wallet__balance strong")).ToBeVisibleAsync();
+            Assert.Equal(root, new Uri(tester.Page.Url).AbsolutePath);
+            await tester.Page.WaitForFunctionAsync("() => !!navigator.serviceWorker.controller");
             var cached = await tester.Page.EvaluateAsync<string[]>("async () => (await Promise.all((await caches.keys()).map(async key => (await (await caches.open(key)).keys()).map(r => new URL(r.url).pathname)))).flat()");
             Assert.NotEmpty(cached);
             Assert.All(cached, path => Assert.Contains(path, new[] { root + "offline", root + "assets/wallet.js", root + "assets/wallet.css", root + "assets/icon-192.png", root + "assets/icon-512.png" }));
@@ -112,8 +115,9 @@ public partial class LightningManagerPlaywrightTests
                 Assert.Contains("application/json", data.Headers["content-type"], StringComparison.Ordinal);
             }
             await tester.Page.Context.SetOfflineAsync(true);
-            await tester.Page.GotoAsync(new Uri(tester.ServerUri, root).ToString());
+            await tester.Page.ReloadAsync();
             await Expect(tester.Page.GetByRole(AriaRole.Heading, new() { Name = "You are offline", Exact = true })).ToBeVisibleAsync();
+            await Expect(tester.Page.Locator("[data-balance-amount]")).ToHaveCountAsync(0);
             await tester.Page.Context.SetOfflineAsync(false);
             await tester.Page.GetByRole(AriaRole.Link, new() { Name = "Try again", Exact = true }).ClickAsync();
             await Expect(tester.Page.Locator(".ln-wallet__balance strong")).ToBeVisibleAsync();
@@ -432,6 +436,7 @@ public partial class LightningManagerPlaywrightTests
         }
         await tester.GoToUrl(root + "operations/" + receivedId);
         await Expect(page.Locator("[data-operation-amount]")).ToHaveTextAsync("500 sats");
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Back to wallet", Exact = true })).ToHaveAttributeAsync("href", root);
         await using (var db = tester.Server.PayTester.GetService<WalletDbContextFactory>().CreateContext())
             Assert.Equal(500_000, (await db.Operations.SingleAsync(x => x.Id == receivedId, token)).SettledAmountMsat);
         await tester.GoToUrl(root + "history");

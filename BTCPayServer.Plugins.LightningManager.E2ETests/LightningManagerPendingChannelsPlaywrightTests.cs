@@ -71,7 +71,7 @@ public partial class LightningManagerPlaywrightTests
             await tester.StartAsync();
             await tester.RegisterNewUser(true);
             var (_, storeId) = await tester.CreateNewStore();
-            await ConfigureCustomBackendAsync(tester, storeId, $"type=lnd-rest;server={lnd.Urls.Single()}/;allowinsecure=true");
+            await ConfigureCustomBackendAsync(tester, storeId, $"type=lnd-rest;server={lnd.Urls.Single()}/");
 
             var channelsPath = ManagerUrl(storeId, "channels");
             await tester.GoToUrl(channelsPath);

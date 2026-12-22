@@ -31,7 +31,8 @@ Server still determine whether the backend authorizes each request.
 
 ## Requirements
 
-- BTCPay Server `2.4.4` or newer.
+- BTCPay Server `2.5.1` or newer.
+- For Core Lightning connections, Core Lightning `26.06` or newer, as required by BTCPay Server's Lightning client.
 - A BTCPay store with an external BTC Lightning node or wallet, or the shared
   internal BTC Lightning node, already configured.
 - The `Use the lightning nodes associated with your stores` permission.
@@ -170,6 +171,10 @@ the wallet in Safari and choose **Share → Add to Home Screen**. HTTPS is requi
 for production PWA and passkey functionality. The icon uses BTCPay's existing
 artwork. Camera, passkey prompts and installation should be checked on the actual
 device before release.
+
+For offline use, bookmark the wallet address ending in `/wallet/`. Older links
+ending in `/wallet` redirect there when online. Once the wallet has loaded, a
+refresh without a connection shows a generic offline page with a retry link.
 
 Only generic public assets and an offline message are cached. Balance, invoices,
 history and authentication are never stored in the service worker cache. Offline

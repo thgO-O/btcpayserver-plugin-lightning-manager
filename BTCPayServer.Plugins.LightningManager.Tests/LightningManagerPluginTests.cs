@@ -9,6 +9,18 @@ namespace BTCPayServer.Plugins.LightningManager.Tests;
 
 public class LightningManagerPluginTests
 {
+    [Theory]
+    [InlineData("2.4.7", false)]
+    [InlineData("2.5.0", false)]
+    [InlineData("2.5.1", true)]
+    [InlineData("2.5.2", true)]
+    public void Dependencies_RequireBTCPayServer251OrLater(string hostVersion, bool compatible)
+    {
+        var installed = new Dictionary<string, Version> { ["BTCPayServer"] = Version.Parse(hostVersion) };
+        var plugin = new LightningManagerPlugin();
+        Assert.Equal(compatible, PluginManager.DependenciesMet(plugin.Dependencies, installed));
+    }
+
     [Fact]
     public void Execute_RegistersNavigationAndCompilesPluginViews()
     {

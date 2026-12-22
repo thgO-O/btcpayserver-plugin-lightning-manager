@@ -409,8 +409,15 @@ public class LightningManagerServiceTests
         Assert.Null(capturedParams.MaxFeeFlat);
     }
 
-    [Fact]
-    public async Task SendAsync_WithSharedBackendAcrossStores_DispatchesOnlyOnce()
+    [Theory]
+    [InlineData(
+        "type=lnd-rest;server=https://shared-node.example/proxy;macaroon=AABB;allowinsecure=false",
+        "type=lnd-grpc;server=https://shared-node.example/proxy/;macaroon=CCDD")]
+    [InlineData(
+        "type=clightning;server=https://shared-node.example/proxy;runefilepath=/store-a",
+        "type=clightning;server=https://shared-node.example/proxy/;runefilepath=/store-b")]
+    public async Task SendAsync_WithSharedBackendAcrossStores_DispatchesOnlyOnce(
+        string firstConnection, string secondConnection)
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -430,19 +437,16 @@ public class LightningManagerServiceTests
         var firstStoreContext = TestContextFactory.CreateConfigured(
             LightningCapabilities.Full,
             client,
-            "type=lnd-rest;server=https://shared-node.example/proxy;macaroon=AABB;allowinsecure=false",
+            firstConnection,
             storeId: "store-1");
         var secondStoreContext = TestContextFactory.CreateConfigured(
             LightningCapabilities.Full,
             client,
-            "type=lnd-grpc;server=https://shared-node.example/proxy/;macaroon=CCDD",
+            secondConnection,
             storeId: "store-2");
         Assert.NotEqual(
             firstStoreContext.BackendFingerprint,
             secondStoreContext.BackendFingerprint);
-        Assert.Equal(
-            firstStoreContext.BackendIdentityFingerprint,
-            secondStoreContext.BackendIdentityFingerprint);
 
         var first = _service.SendAsync(firstStoreContext, TestInvoiceData.FixedAmountBolt11, null, null);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -462,6 +466,7 @@ public class LightningManagerServiceTests
         Assert.False(duplicate.Result.IsSuccess);
         Assert.Equal("Payment is already in progress.", duplicate.Result.Message);
         Assert.Equal(1, calls);
+        Assert.Equal(firstStoreContext.BackendIdentityFingerprint, secondStoreContext.BackendIdentityFingerprint);
     }
 
     [Fact]
@@ -1478,13 +1483,9 @@ public class LightningManagerServiceTests
     }
 
     [Theory]
-    [InlineData("BTCPayServer.Lightning.Phoenixd", "1.7.1.0", true)]
-    [InlineData("BTCPayServer.Lightning.Phoenixd", "1.7.0.0", false)]
-    [InlineData("BTCPayServer.Lightning.Phoenixd", "1.7.2.0", true)]
-    [InlineData("BTCPayServer.Lightning.Phoenixd", "1.7.3.0", false)]
-    [InlineData("BTCPayServer.Lightning.Phoenixd", "1.7.5.0", true)]
-    [InlineData("BTCPayServer.Lightning.Phoenixd", "1.7.6.0", true)]
-    [InlineData("Another.Adapter", "1.7.1.0", false)]
+    [InlineData("BTCPayServer.Lightning.Phoenixd", "1.8.3.0", true)]
+    [InlineData("BTCPayServer.Lightning.Phoenixd", "1.8.4.0", false)]
+    [InlineData("Another.Adapter", "1.8.3.0", false)]
     public void IsAffectedPhoenixdAdapter_MatchesOnlyAffectedAssemblyVersion(
         string assemblyName,
         string version,

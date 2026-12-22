@@ -1,3 +1,4 @@
+using BTCPayServer.Plugins.LightningManager.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Newtonsoft.Json;
@@ -12,7 +13,7 @@ public sealed class LightningWalletAssetsController : Controller
     [HttpGet("manifest.webmanifest")]
     public IActionResult Manifest(string storeId)
     {
-        var root = Url.Action(nameof(LightningWalletController.Home), "LightningWallet", new { storeId })!.TrimEnd('/') + "/";
+        var root = Url.LightningWalletRoot(storeId);
         return Content(JsonConvert.SerializeObject(new
         {
             id = root, name = "Lightning Manager Wallet", short_name = "LN Wallet",
