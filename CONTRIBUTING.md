@@ -34,8 +34,8 @@ dotnet test \
 
 ## Dependency security
 
-The submodule is pinned to BTCPay Server 2.4.7. The plugin's runtime requirement
-is BTCPay Server 2.4.4 or newer. NuGet audit runs during restore, and the .NET
+The submodule is pinned to BTCPay Server 2.5.1. The plugin's runtime requirement
+is BTCPay Server 2.5.1 or newer. NuGet audit runs during restore, and the .NET
 SDK sets the severity of its diagnostics. The deployed BTCPay Server supplies
 its runtime dependencies when it loads the plugin.
 
@@ -166,7 +166,7 @@ Browser hosts
 start with BTCPay's default CSP enabled before the core Playwright helper starts
 its browser. The access case verifies the scanner modal, service worker readiness
 without CSP violations and the offline retry link after reconnecting. CI requires
-all ten cases, including the Manager QR scanner and PostgreSQL history pagination
+all eleven cases, including the Manager QR scanner and PostgreSQL history pagination
 cases, and treats skips as failures. After Chromium installation, CI also runs
 `wallet-history-share.browser.cjs` to check sharing fallbacks and history refreshes.
 
@@ -175,7 +175,7 @@ to avoid calls to the external FIDO MDS. Signature, origin, challenge, user owne
 and user verification still run through BTCPay's real Fido2 verifier. This fixture
 is never included in the plugin artifact.
 
-Before releasing 0.2.3, manually check the exact installed artifact on Android
+Before releasing 0.2.4, manually check the exact installed artifact on Android
 and iPhone: installation from the browser, standalone launch and return after
 login, camera permission denied/granted, scan/cancel, passkey enrollment and
 payment confirmation, logout, and offline behavior. Confirm no authenticated

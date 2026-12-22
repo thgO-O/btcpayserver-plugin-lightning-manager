@@ -31,7 +31,8 @@ Server still determine whether the backend authorizes each request.
 
 ## Requirements
 
-- BTCPay Server `2.4.4` or newer.
+- BTCPay Server `2.5.1` or newer.
+- For Core Lightning connections, Core Lightning `26.06` or newer, as required by BTCPay Server's Lightning client.
 - A BTCPay store with an external BTC Lightning node or wallet, or the shared
   internal BTC Lightning node, already configured.
 - The `Use the lightning nodes associated with your stores` permission.

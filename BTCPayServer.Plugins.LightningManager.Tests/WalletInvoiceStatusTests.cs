@@ -83,7 +83,7 @@ public class WalletInvoiceStatusTests
                 using var jsonReader = new JsonTextReader(reader);
                 var request = await JObject.LoadAsync(jsonReader, timeout.Token);
                 Assert.Equal("listinvoices", request["method"]!.Value<string>());
-                Assert.Equal("receiving", request["params"]![0]!.Value<string>());
+                Assert.Equal("receiving", request["params"]!["label"]!.Value<string>());
                 var response = JsonConvert.SerializeObject(new
                 {
                     jsonrpc = "2.0", id = request["id"],

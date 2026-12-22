@@ -10,7 +10,7 @@
   <PropertyGroup>
     <Product>Lightning Manager</Product>
     <Description>BTC Lightning management UI for stores using external backends or BTCPay Server's shared internal node.</Description>
-    <Version>0.2.3</Version>
+    <Version>0.2.4</Version>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">

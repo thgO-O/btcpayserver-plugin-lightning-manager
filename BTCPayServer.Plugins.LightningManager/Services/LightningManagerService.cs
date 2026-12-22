@@ -29,7 +29,8 @@ public sealed class LightningManagerService
         new(1, 7, 1, 0),
         new(1, 7, 2, 0),
         new(1, 7, 5, 0),
-        new(1, 7, 6, 0)
+        new(1, 7, 6, 0),
+        new(1, 8, 3, 0)
     ];
     private static readonly TimeSpan DefaultChannelOpenTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PaymentLookupTimeout = TimeSpan.FromSeconds(5);

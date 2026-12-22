@@ -204,7 +204,7 @@ public sealed class LightningWalletController(
         var entry = confirmations.Consume(confirmationId, UserId, StoreId, node.Identity, node.Context.BackendFingerprint);
         if (entry is null) throw new WalletException("Invalid, expired or already used payment confirmation.");
         var result = await fido2.CompleteLogin(UserId, assertion, entry.Options, passKey: true);
-        if (result is not Fido2Service.LoginResult.Success success || success.User.Id != UserId)
+        if (result is not Fido2Service.LoginResult.Success success || success.UserId != UserId)
             throw new WalletException("Passkey verification failed. Review the payment again.");
         if (entry.ExpiresAt <= clock.GetUtcNow())
             throw new WalletException("This confirmation expired. Review the payment again.");

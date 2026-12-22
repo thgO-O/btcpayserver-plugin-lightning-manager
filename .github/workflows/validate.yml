@@ -162,19 +162,19 @@ jobs:
             exit 1
           fi
 
-      - name: Start BTCPay 2.4.7 compatibility host
+      - name: Start BTCPay 2.5.1 compatibility host
         working-directory: submodules/btcpayserver/BTCPayServer.Tests
         run: >-
           docker compose
           -f docker-compose.yml
           -f ../../../scripts/eclair-0.8.compose.yml
-          -f ../../../scripts/wallet-host-247.compose.yml
-          up -d wallet_host_247
+          -f ../../../scripts/wallet-host-251.compose.yml
+          up -d wallet_host_251
 
-      - name: Open Wallet Mode in BTCPay 2.4.7
+      - name: Open Wallet Mode in BTCPay 2.5.1
         run: >-
           BTCPayServer.Plugins.LightningManager.E2ETests/bin/Debug/net10.0/.playwright/node/linux-x64/node
-          BTCPayServer.Plugins.LightningManager.E2ETests/wallet-host-247.browser.cjs
+          BTCPayServer.Plugins.LightningManager.E2ETests/wallet-host-251.browser.cjs
 
       - name: Show regtest diagnostics on failure
         if: failure()
@@ -183,8 +183,8 @@ jobs:
           docker compose \
             -f docker-compose.yml \
             -f ../../../scripts/eclair-0.8.compose.yml \
-            -f ../../../scripts/wallet-host-247.compose.yml \
-            logs --no-color --tail 500 customer_lightningd merchant_lightningd customer_lnd merchant_lnd eclair wallet_host_247
+            -f ../../../scripts/wallet-host-251.compose.yml \
+            logs --no-color --tail 500 customer_lightningd merchant_lightningd customer_lnd merchant_lnd eclair wallet_host_251
 
       - name: Stop BTCPay Server regtest fixture
         if: always()
@@ -193,5 +193,5 @@ jobs:
           docker compose
           -f docker-compose.yml
           -f ../../../scripts/eclair-0.8.compose.yml
-          -f ../../../scripts/wallet-host-247.compose.yml
+          -f ../../../scripts/wallet-host-251.compose.yml
           down --volumes --remove-orphans

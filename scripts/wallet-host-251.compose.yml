@@ -1,6 +1,6 @@
 services:
-  wallet_host_247:
-    image: btcpayserver/btcpayserver:2.4.7
+  wallet_host_251:
+    image: btcpayserver/btcpayserver:2.5.1
     environment:
       BTCPAY_NETWORK: regtest
       BTCPAY_CHAINS: btc
@@ -8,7 +8,7 @@ services:
       BTCPAY_PORT: 49427
       BTCPAY_BTCEXPLORERURL: http://nbxplorer:32838/
       BTCPAY_BTCEXPLORERCOOKIEFILE: "0"
-      BTCPAY_POSTGRES: User ID=postgres;Host=postgres;Port=5432;Database=lightning_manager_wallet_host_247
+      BTCPAY_POSTGRES: User ID=postgres;Host=postgres;Port=5432;Database=lightning_manager_wallet_host_251
       BTCPAY_EXPLORERPOSTGRES: User ID=postgres;Host=postgres;Port=5432;Database=nbxplorer
       BTCPAY_PLUGINDIR: /plugins
       BTCPAY_SSRFEXCEPTIONS: merchant_lnd:8080

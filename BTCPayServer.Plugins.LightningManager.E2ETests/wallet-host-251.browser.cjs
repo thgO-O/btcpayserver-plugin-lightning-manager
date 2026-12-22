@@ -19,7 +19,7 @@ async function waitForHost() {
 
         await delay(1_000);
     }
-    throw new Error('BTCPay 2.4.7 regtest host did not serve the registration page.');
+    throw new Error('BTCPay 2.5.1 regtest host did not serve the registration page.');
 }
 
 (async () => {
@@ -45,7 +45,7 @@ async function waitForHost() {
 
         await page.goto(`${host}/stores/create`);
         const version = page.locator('footer.btcpay-footer').getByText(
-            /BTCPay Server v2\.4\.7(?:\+[0-9a-f]+)?(?:\s|$)/i);
+            /BTCPay Server v2\.5\.1(?:\+[0-9a-f]+)?(?:\s|$)/i);
         await version.waitFor();
         console.log((await version.innerText()).trim());
 
@@ -55,7 +55,7 @@ async function waitForHost() {
         const lightning = `${page.url()}/lightning/BTC`;
         await page.goto(`${lightning}/setup`);
         await page.locator('label[for="LightningNodeType-Custom"]').click();
-        await page.locator('#ConnectionString').fill('type=lnd-rest;server=http://merchant_lnd:8080/;allowinsecure=true');
+        await page.locator('#ConnectionString').fill('type=lnd-rest;server=http://merchant_lnd:8080/');
         await page.locator('#page-primary').click();
         await page.getByText('BTC Lightning node updated.', { exact: true }).waitFor();
 
@@ -82,7 +82,7 @@ async function waitForHost() {
         await amount.waitFor();
         assert.match((await amount.innerText()).trim(), /^[\d,]+(?:\.\d{1,3})?$/);
         if (process.env.TESTS_ARTIFACTS_DIR)
-            await page.screenshot({ path: join(process.env.TESTS_ARTIFACTS_DIR, 'wallet-btcpay-2.4.7.png') });
+            await page.screenshot({ path: join(process.env.TESTS_ARTIFACTS_DIR, 'wallet-btcpay-2.5.1.png') });
 
         console.log('Wallet Mode opened from Lightning Manager with Pay, Receive and a live LND balance.');
     } finally {

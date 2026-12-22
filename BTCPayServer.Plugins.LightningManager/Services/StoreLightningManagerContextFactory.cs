@@ -95,7 +95,7 @@ public sealed class StoreLightningManagerContextFactory : IStoreLightningManager
             var backendType = LightningBackendTypes.TryGet(connectionString);
             try
             {
-                var client = _lightningClientFactory.Create(connectionString, network);
+                var client = config.CreateLightningClient(network, _lightningNetworkOptions.Value, _lightningClientFactory);
                 return new StoreLightningManagerContext
                 {
                     StoreId = store.Id,
@@ -123,7 +123,7 @@ public sealed class StoreLightningManagerContextFactory : IStoreLightningManager
 
         if (!_lightningNetworkOptions.Value.InternalLightningByCryptoCode.TryGetValue(
                 cryptoCode,
-                out var internalClient))
+                out var internalConnection))
         {
             return CreateUnavailableContext(
                 store,
@@ -134,14 +134,8 @@ public sealed class StoreLightningManagerContextFactory : IStoreLightningManager
 
         try
         {
-            var canonicalConnection = internalClient.ToString();
-            if (string.IsNullOrWhiteSpace(canonicalConnection))
-            {
-                throw new InvalidOperationException("Internal Lightning client has no canonical connection string.");
-            }
-
-            var capabilities = LightningCapabilityService.GetCapabilities(canonicalConnection);
-            var backendType = LightningBackendTypes.TryGet(canonicalConnection);
+            var capabilities = LightningCapabilityService.GetCapabilities(internalConnection);
+            var backendType = LightningBackendTypes.TryGet(internalConnection);
             if (!capabilities.HasAny || string.IsNullOrEmpty(backendType))
             {
                 return CreateUnavailableContext(
@@ -151,6 +145,7 @@ public sealed class StoreLightningManagerContextFactory : IStoreLightningManager
                     isInternalNode: true);
             }
 
+            var internalClient = config.CreateLightningClient(network, _lightningNetworkOptions.Value, _lightningClientFactory);
             return new StoreLightningManagerContext
             {
                 StoreId = store.Id,
@@ -158,11 +153,11 @@ public sealed class StoreLightningManagerContextFactory : IStoreLightningManager
                 Network = network,
                 Client = internalClient,
                 BackendType = backendType,
-                BackendFingerprint = LightningBackendTypes.GetFingerprint($"internal:{canonicalConnection}"),
-                BackendIdentityFingerprint = LightningBackendTypes.GetIdentityFingerprint(canonicalConnection),
+                BackendFingerprint = LightningBackendTypes.GetFingerprint($"internal:{internalConnection}"),
+                BackendIdentityFingerprint = LightningBackendTypes.GetIdentityFingerprint(internalConnection),
                 Capabilities = capabilities,
-                DisplayName = $"{internalClient.GetDisplayName(canonicalConnection)} · Internal",
-                NodeHost = internalClient.GetServerUri(canonicalConnection)?.Host,
+                DisplayName = $"{internalClient.GetDisplayName(internalConnection)} · Internal",
+                NodeHost = internalClient.GetServerUri(internalConnection)?.Host,
                 IsInternalNode = true
             };
         }

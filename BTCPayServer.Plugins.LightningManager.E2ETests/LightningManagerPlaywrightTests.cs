@@ -367,7 +367,12 @@ public partial class LightningManagerPlaywrightTests(ITestOutputHelper output) :
                 };
             }
             """);
-        var decodedQr = new BarcodeReaderGeneric().Decode(
+        // The canvas contains the original QR bitmap, without a surrounding scene to search.
+        var qrReader = new BarcodeReaderGeneric
+        {
+            Options = { PureBarcode = true, PossibleFormats = [BarcodeFormat.QR_CODE] }
+        };
+        var decodedQr = qrReader.Decode(
             Convert.FromBase64String(pixels.Data), pixels.Width, pixels.Height,
             RGBLuminanceSource.BitmapFormat.RGBA32);
         Assert.NotNull(decodedQr);
