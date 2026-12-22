@@ -61,17 +61,19 @@ async function waitForHost() {
 
         const overview = `${lightning}/manager/overview`;
         const wallet = `${lightning}/wallet`;
-        const walletPath = new URL(wallet).pathname;
-        const isWalletHome = url => url.origin === host && url.pathname.replace(/\/$/, '') === walletPath;
+        const walletHome = `${wallet}/`;
         await page.goto(overview);
         await page.getByRole('link', { name: 'Wallet Mode settings', exact: true }).click();
         await page.locator('#Enabled').check();
         await page.getByRole('button', { name: 'Save', exact: true }).click();
-        await page.waitForURL(isWalletHome);
+        await page.getByRole('heading', { name: 'Lightning wallet', exact: true }).waitFor();
+        assert.equal(page.url(), walletHome);
 
         await page.goto(overview);
-        await page.getByRole('link', { name: 'Open Wallet Mode', exact: true }).click();
-        await page.waitForURL(isWalletHome);
+        const openWallet = page.getByRole('link', { name: 'Open Wallet Mode', exact: true });
+        assert.equal(await openWallet.getAttribute('href'), new URL(walletHome).pathname);
+        await openWallet.click();
+        await page.waitForURL(walletHome);
         await page.getByRole('heading', { name: 'Lightning wallet', exact: true }).waitFor();
         const balance = page.getByRole('region', { name: 'Lightning balance', exact: true });
         assert.equal(await balance.getByRole('link', { name: 'Pay', exact: true }).getAttribute('href'),
@@ -84,7 +86,9 @@ async function waitForHost() {
         if (process.env.TESTS_ARTIFACTS_DIR)
             await page.screenshot({ path: join(process.env.TESTS_ARTIFACTS_DIR, 'wallet-btcpay-2.5.1.png') });
 
-        console.log('Wallet Mode opened from Lightning Manager with Pay, Receive and a live LND balance.');
+        await page.goto(`${wallet}?source=bookmark`);
+        assert.equal(page.url(), `${walletHome}?source=bookmark`);
+        console.log('Settings, Manager and old bookmarks open Wallet Mode within the app scope.');
     } finally {
         await browser.close();
     }

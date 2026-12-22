@@ -67,7 +67,7 @@
         <details class="ln-wallet__details"><summary>Payment details</summary><dl class="ln-wallet__review"><div><dt>Payment hash</dt><dd class="font-monospace text-break">@op.PaymentHash</dd></div><div><dt>Created</dt><dd><time datetime="@op.CreatedAt.ToString("O")" data-local-time>@op.CreatedAt.ToString("u")</time></dd></div></dl></details>
         @if (!awaitingPayment)
         {
-            <a asp-controller="LightningWallet" asp-action="Home" asp-route-storeId="@Model.StoreId" class="btn btn-secondary w-100 mt-3">Back to wallet</a>
+            <a href="@Url.LightningWalletRoot(Model.StoreId)" class="btn btn-secondary w-100 mt-3">Back to wallet</a>
         }
     </section>
 </div>

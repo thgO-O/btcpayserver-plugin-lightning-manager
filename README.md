@@ -172,6 +172,10 @@ for production PWA and passkey functionality. The icon uses BTCPay's existing
 artwork. Camera, passkey prompts and installation should be checked on the actual
 device before release.
 
+For offline use, bookmark the wallet address ending in `/wallet/`. Older links
+ending in `/wallet` redirect there when online. Once the wallet has loaded, a
+refresh without a connection shows a generic offline page with a retry link.
+
 Only generic public assets and an offline message are cached. Balance, invoices,
 history and authentication are never stored in the service worker cache. Offline
 payments are not queued. The server and Lightning node must remain online;
