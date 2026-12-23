@@ -165,36 +165,43 @@
     });
     const fromBase64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
     const toBase64 = data => btoa(String.fromCharCode(...new Uint8Array(data))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    class UnknownPaymentError extends Error {}
     async function post(url, form, executingPayment = false) {
-        const unavailable = t('Operation unavailable. Check the history before retrying.');
-        const failure = executingPayment ? t('Payment status is unknown. Check the history before retrying.') : unavailable;
+        const failure = () => executingPayment
+            ? new UnknownPaymentError(t('Payment status is unknown. Check the history before retrying.'))
+            : new Error(t('Operation unavailable. Check the history before retrying.'));
         let response, data;
         try {
             response = await fetch(url, { method: 'POST', body: form, headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin' });
             if (!response.redirected && response.headers.get('content-type')?.includes('application/json')) data = await response.json();
         } catch {
-            throw new Error(failure);
+            throw failure();
         }
         if (response.redirected || (response.status === 401 && !data?.error)) throw new Error(t('Sign in again, then check the history before retrying.'));
-        if (!response.ok) throw new Error(data?.error || failure);
-        if (!data || (executingPayment && !data.url)) throw new Error(failure);
+        if (!response.ok && data?.error) throw new Error(data.error);
+        if (!response.ok || !data || (executingPayment && !data.url)) throw failure();
         return data;
     }
     const paymentForm = document.querySelector('.ln-wallet__confirm');
     if (paymentForm) {
         const button = paymentForm.querySelector('button');
         const message = document.querySelector('.ln-wallet__payment-message');
+        // A failed retry says nothing about an earlier payment whose response was lost.
+        let unknownPaymentMessage = '';
+        function showProgress(key) {
+            message.textContent = unknownPaymentMessage ? unknownPaymentMessage + ' ' + t(key) : t(key);
+        }
         button.addEventListener('click', async () => {
             button.disabled = true;
             button.setAttribute('aria-busy', 'true');
-            message.textContent = t('Preparing passkey confirmation…');
+            showProgress('Preparing passkey confirmation…');
             try {
                 if (!window.isSecureContext || !navigator.credentials) throw new Error(t('A secure connection and passkey support are required.'));
                 const form = new FormData(paymentForm);
                 const publicKey = await post(paymentForm.dataset.challengeUrl, form);
                 publicKey.challenge = fromBase64(publicKey.challenge);
                 if (publicKey.allowCredentials) publicKey.allowCredentials = publicKey.allowCredentials.map(c => ({ ...c, id: fromBase64(c.id) }));
-                message.textContent = t('Confirm this payment with your passkey.');
+                showProgress('Confirm this payment with your passkey.');
                 const credential = await navigator.credentials.get({ publicKey });
                 if (!credential) throw new Error(t('Passkey confirmation was cancelled. No payment was submitted.'));
                 form.set('assertion', JSON.stringify({
@@ -205,11 +212,13 @@
                         userHandle: credential.response.userHandle ? toBase64(credential.response.userHandle) : null
                     }, extensions: credential.getClientExtensionResults()
                 }));
-                message.textContent = t('Submitting payment… Keep this screen open or check the history.');
+                showProgress('Submitting payment… Keep this screen open or check the history.');
                 const result = await post(paymentForm.action, form, true);
                 window.location.assign(result.url);
             } catch (error) {
-                message.textContent = error.name === 'NotAllowedError' ? t('Passkey confirmation was cancelled. No payment was submitted.') : error.message;
+                if (error instanceof UnknownPaymentError) unknownPaymentMessage = error.message;
+                const reason = error.name === 'NotAllowedError' ? t('Passkey confirmation was cancelled. No payment was submitted.') : error.message;
+                message.textContent = unknownPaymentMessage || reason;
                 button.disabled = false;
                 button.removeAttribute('aria-busy');
             }

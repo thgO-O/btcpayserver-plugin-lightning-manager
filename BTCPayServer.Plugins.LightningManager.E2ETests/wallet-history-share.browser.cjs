@@ -7,7 +7,8 @@ const assets = path.resolve(__dirname, '../BTCPayServer.Plugins.LightningManager
 const script = fs.readFileSync(path.join(assets, 'wallet.js'), 'utf8');
 const css = '*{box-sizing:border-box}body{margin:0}' + fs.readFileSync(path.join(assets, 'wallet.css'), 'utf8');
 
-async function checkPaymentFeedback(browser) {
+async function checkPaymentFeedback(browser, lostResponse) {
+    const expired = 'This confirmation expired. Review the payment again.';
     const page = await browser.newPage({ serviceWorkers: 'block' });
     page.setDefaultTimeout(5000);
     await page.route('https://wallet.test/**', route => route.fulfill({ contentType: 'text/html', body: `
@@ -18,13 +19,14 @@ async function checkPaymentFeedback(browser) {
             <p class="ln-wallet__payment-message" role="status"></p>
         </div>` }));
     await page.goto('https://wallet.test/wallet/send');
-    await page.evaluate(() => {
+    await page.evaluate(expired => {
         const status = document.querySelector('[role=status]');
         window.stages = [];
         window.fetch = async url => {
             const path = new URL(url, location.href).pathname;
             window.stages.push([path, status.textContent]);
             if (window.failure === path) throw new TypeError('Failed to fetch');
+            if (path === '/challenge' && window.failure === 'expired') return Response.json({ error: expired }, { status: 400 });
             if (path === '/challenge') return Response.json({ challenge: 'AQ' });
             if (window.failure === 'truncated') return new Response('{', { headers: { 'Content-Type': 'application/json' } });
             return Response.json({ error: 'Check history' }, { status: 400 });
@@ -36,7 +38,7 @@ async function checkPaymentFeedback(browser) {
             return { rawId: bytes, response: { authenticatorData: bytes, clientDataJSON: bytes, signature: bytes },
                 getClientExtensionResults: () => ({}) };
         };
-    });
+    }, expired);
     await page.addScriptTag({ content: script });
     const button = page.getByRole('button');
     await button.click();
@@ -48,27 +50,36 @@ async function checkPaymentFeedback(browser) {
     ]);
     assert.equal(await button.isEnabled(), true);
     assert.equal(await button.getAttribute('aria-busy'), null);
-    const unknown = 'Payment status is unknown. Check the history before retrying.';
-    for (const [failure, expected, lastStage] of [
-        ['/challenge', 'Operation unavailable. Check the history before retrying.', '/challenge'],
-        ['cancel', 'Passkey confirmation was cancelled. No payment was submitted.', 'prompt'],
-        ['/execute', unknown, '/execute'],
-        ['truncated', unknown, '/execute']
-    ]) {
+    async function attempt(failure, expected, lastStage) {
         await page.evaluate(value => { window.failure = value; window.stages = []; }, failure);
         await button.click();
-        await page.getByText(expected, { exact: true }).waitFor();
-        assert.equal(await page.evaluate(() => window.stages.at(-1)[0]), lastStage);
+        await page.locator('button:enabled').waitFor();
+        assert.equal(await page.getByRole('status').textContent(), expected, failure);
+        const stages = await page.evaluate(() => window.stages);
+        assert.equal(stages.at(-1)[0], lastStage);
         assert.equal(await button.getAttribute('aria-busy'), null);
+        return stages;
     }
+    await attempt('expired', expired, '/challenge');
+    await attempt('/challenge', 'Operation unavailable. Check the history before retrying.', '/challenge');
+    await attempt('cancel', 'Passkey confirmation was cancelled. No payment was submitted.', 'prompt');
+
+    // A retry cannot determine whether the first execute request succeeded.
+    const unknown = 'Payment status is unknown. Check the history before retrying.';
+    await attempt(lostResponse, unknown, '/execute');
+    const retry = await attempt('expired', unknown, '/challenge');
+    assert.deepEqual(retry, [['/challenge', unknown + ' Preparing passkey confirmation…']]);
+    await attempt('cancel', unknown, 'prompt');
+    await attempt('/challenge', unknown, '/challenge');
+    await attempt('rejected', unknown, '/execute');
     await page.close();
-    console.log('Payment feedback: challenge, prompt, submission and recovery PASS');
+    console.log('Payment feedback: challenge, prompt, submission and retry after', lostResponse, 'PASS');
 }
 
 (async () => {
     const browser = await chromium.launch({ headless: true });
     try {
-        await checkPaymentFeedback(browser);
+        for (const lostResponse of ['/execute', 'truncated']) await checkPaymentFeedback(browser, lostResponse);
         for (const support of ['missing', 'denied', 'supported']) {
             const page = await browser.newPage();
             await page.addInitScript(support => {
