@@ -14,6 +14,10 @@
                 <span class="ln-wallet__idle">@L["Save"]</span>
                 <span data-wallet-busy hidden>@L["Saving settings…"]</span>
             </button>
+            <p class="ln-wallet__inline-error" data-wallet-recovery role="status" hidden>
+                @L["Reopen settings to check whether your changes were saved."]
+                <a asp-action="Settings" asp-route-storeId="@Model.StoreId">@L["Settings"]</a>
+            </p>
         </form>
         <details class="ln-wallet__details"><summary>@L["About Wallet Mode"]</summary><p>@L["Disabling Wallet Mode keeps your history. Submitted payments continue to be checked with the node."]</p></details>
     </section>

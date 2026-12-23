@@ -8,6 +8,8 @@
     const navigationStatus = document.querySelector('[data-wallet-navigation-status]');
     if (navigationStatus) {
         const tabFeedback = wallet.querySelector('#wallet-tab-feedback');
+        // A navigation can be interrupted after the server has received the POST.
+        const submittedForms = new WeakSet();
         let pendingControl = null;
         let queuedEvent = null;
         let resetTimer = 0;
@@ -16,8 +18,15 @@
         // A submitter attribute, even when empty, overrides the form's own value.
         const submitterValue = (submitter, name, fallback) => submitter?.hasAttribute(name) ? submitter.getAttribute(name) : fallback;
         function setStatus(text) { if (navigationStatus.textContent !== text) navigationStatus.textContent = text; }
+        function showRecovery(form) {
+            const notice = form.querySelector('[data-wallet-recovery]');
+            if (notice) notice.hidden = false;
+            const button = form.querySelector('button[type="submit"]');
+            if (button) button.disabled = true;
+        }
         function clearActiveNavigation() {
             clearTimeout(resetTimer);
+            if (submittedForms.has(pendingControl?.form)) showRecovery(pendingControl.form);
             const label = pendingControl?.querySelector('[data-wallet-busy]');
             if (label) label.hidden = true;
             pendingControl?.querySelector('.ln-wallet__busy-logo')?.remove();
@@ -26,10 +35,16 @@
             setStatus('');
         }
         // Wait one task so listeners later in the propagation path can still cancel the navigation.
-        function queueNavigation(event, control, status, isPost = false) {
+        function queueNavigation(event, control, status, postForm = null) {
+            if (postForm) submittedForms.add(postForm);
             queuedEvent = event;
             setTimeout(() => {
-                if (queuedEvent !== event) return;
+                // Only a cancelled submit event proves that the POST never left this page.
+                if (postForm && event.defaultPrevented) submittedForms.delete(postForm);
+                if (queuedEvent !== event) {
+                    if (postForm && !event.defaultPrevented) showRecovery(postForm);
+                    return;
+                }
                 queuedEvent = null;
                 if (event.defaultPrevented) return;
                 clearActiveNavigation();
@@ -39,8 +54,8 @@
                 const label = control.querySelector('[data-wallet-busy]');
                 if (label) label.hidden = false;
                 setStatus(label?.textContent || status || t('Loading…'));
-                // Only older browsers need a fallback for stopped reads. A slow POST may already have created an invoice.
-                if (!isPost && !window.navigation) resetTimer = setTimeout(clearActiveNavigation, 30000);
+                // Stop the animation and offer recovery without allowing a second POST.
+                if (postForm || !window.navigation) resetTimer = setTimeout(clearActiveNavigation, 30000);
             });
         }
         wallet.addEventListener('click', event => {
@@ -63,12 +78,11 @@
             const action = new URL(submitter?.hasAttribute('formaction') ? submitter.formAction : form.action);
             if (action.origin !== location.origin || !['http:', 'https:'].includes(action.protocol)) return;
             const isPost = method === 'post';
-            // Cover the interval before feedback is painted as well as the active request.
-            if (isPost && (pendingControl?.form === form || (queuedEvent?.target === form && !queuedEvent.defaultPrevented))) {
+            if (isPost && submittedForms.has(form)) {
                 event.preventDefault();
                 return;
             }
-            queueNavigation(event, submitter || form.querySelector('button[type="submit"]') || form, form.dataset.walletStatus, isPost);
+            queueNavigation(event, submitter || form.querySelector('button[type="submit"]') || form, form.dataset.walletStatus, isPost ? form : null);
         });
         // Back/forward can restore this document from the BFCache with its pending UI still visible.
         window.addEventListener('pageshow', () => {
@@ -151,11 +165,19 @@
     });
     const fromBase64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
     const toBase64 = data => btoa(String.fromCharCode(...new Uint8Array(data))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    async function post(url, form) {
-        const response = await fetch(url, { method: 'POST', body: form, headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin' });
-        if (response.redirected || !response.headers.get('content-type')?.includes('application/json')) throw new Error(t('Sign in again, then check the history before retrying.'));
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || t('Operation unavailable. Check the history before retrying.'));
+    async function post(url, form, executingPayment = false) {
+        const unavailable = t('Operation unavailable. Check the history before retrying.');
+        const failure = executingPayment ? t('Payment status is unknown. Check the history before retrying.') : unavailable;
+        let response, data;
+        try {
+            response = await fetch(url, { method: 'POST', body: form, headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin' });
+            if (!response.redirected && response.headers.get('content-type')?.includes('application/json')) data = await response.json();
+        } catch {
+            throw new Error(failure);
+        }
+        if (response.redirected || (response.status === 401 && !data?.error)) throw new Error(t('Sign in again, then check the history before retrying.'));
+        if (!response.ok) throw new Error(data?.error || failure);
+        if (!data || (executingPayment && !data.url)) throw new Error(failure);
         return data;
     }
     const paymentForm = document.querySelector('.ln-wallet__confirm');
@@ -184,7 +206,7 @@
                     }, extensions: credential.getClientExtensionResults()
                 }));
                 message.textContent = t('Submitting payment… Keep this screen open or check the history.');
-                const result = await post(paymentForm.action, form);
+                const result = await post(paymentForm.action, form, true);
                 window.location.assign(result.url);
             } catch (error) {
                 message.textContent = error.name === 'NotAllowedError' ? t('Passkey confirmation was cancelled. No payment was submitted.') : error.message;

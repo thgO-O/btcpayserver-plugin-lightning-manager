@@ -9,6 +9,7 @@ const css = '*{box-sizing:border-box}body{margin:0}' + fs.readFileSync(path.join
 
 async function checkPaymentFeedback(browser) {
     const page = await browser.newPage({ serviceWorkers: 'block' });
+    page.setDefaultTimeout(5000);
     await page.route('https://wallet.test/**', route => route.fulfill({ contentType: 'text/html', body: `
         <div data-wallet-root="/wallet/">
             <form class="ln-wallet__confirm" data-challenge-url="/challenge" action="/execute">
@@ -21,13 +22,16 @@ async function checkPaymentFeedback(browser) {
         const status = document.querySelector('[role=status]');
         window.stages = [];
         window.fetch = async url => {
-            window.stages.push([new URL(url, location.href).pathname, status.textContent]);
-            return new URL(url, location.href).pathname === '/challenge'
-                ? Response.json({ challenge: 'AQ' })
-                : Response.json({ error: 'Check history' }, { status: 400 });
+            const path = new URL(url, location.href).pathname;
+            window.stages.push([path, status.textContent]);
+            if (window.failure === path) throw new TypeError('Failed to fetch');
+            if (path === '/challenge') return Response.json({ challenge: 'AQ' });
+            if (window.failure === 'truncated') return new Response('{', { headers: { 'Content-Type': 'application/json' } });
+            return Response.json({ error: 'Check history' }, { status: 400 });
         };
         navigator.credentials.get = async () => {
             window.stages.push(['prompt', status.textContent]);
+            if (window.failure === 'cancel') throw new DOMException('Cancelled', 'NotAllowedError');
             const bytes = new ArrayBuffer(1);
             return { rawId: bytes, response: { authenticatorData: bytes, clientDataJSON: bytes, signature: bytes },
                 getClientExtensionResults: () => ({}) };
@@ -44,6 +48,19 @@ async function checkPaymentFeedback(browser) {
     ]);
     assert.equal(await button.isEnabled(), true);
     assert.equal(await button.getAttribute('aria-busy'), null);
+    const unknown = 'Payment status is unknown. Check the history before retrying.';
+    for (const [failure, expected, lastStage] of [
+        ['/challenge', 'Operation unavailable. Check the history before retrying.', '/challenge'],
+        ['cancel', 'Passkey confirmation was cancelled. No payment was submitted.', 'prompt'],
+        ['/execute', unknown, '/execute'],
+        ['truncated', unknown, '/execute']
+    ]) {
+        await page.evaluate(value => { window.failure = value; window.stages = []; }, failure);
+        await button.click();
+        await page.getByText(expected, { exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => window.stages.at(-1)[0]), lastStage);
+        assert.equal(await button.getAttribute('aria-busy'), null);
+    }
     await page.close();
     console.log('Payment feedback: challenge, prompt, submission and recovery PASS');
 }

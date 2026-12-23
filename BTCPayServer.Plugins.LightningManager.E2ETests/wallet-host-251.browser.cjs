@@ -97,23 +97,41 @@ async function checkActionFeedback(page, walletHome) {
     assert.equal(await status.textContent(), '');
 
     await page.fill('#amountSats', '1000');
-    await page.clock.install();
     const submit = (times = 1) => button.evaluate((submitter, times) => Array.from({ length: times }, () =>
         submitter.form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter }))), times);
+    const recovery = page.locator('[data-wallet-recovery]');
+    await page.evaluate(() => document.addEventListener('submit', event => event.preventDefault(), { once: true }));
+    assert.deepEqual(await submit(), [false]);
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve)));
+    assert.equal(await recovery.isVisible(), false, 'a prevented submit never reached the server');
     assert.deepEqual(await submit(2), [true, false], 'duplicate POST is blocked even before the next paint');
     await page.locator('[data-wallet-busy]').waitFor({ state: 'visible' });
     assert.equal(await button.getAttribute('aria-busy'), 'true');
     assert.equal(await page.locator('.ln-wallet__idle').isVisible(), false);
     assert.equal(await status.textContent(), 'Creating invoice…');
+    await tab.evaluate(link => link.dispatchEvent(Object.assign(new Event('click', { bubbles: true }), { button: 0 })));
+    await logo.waitFor();
+    assert.deepEqual(await submit(), [false], 'switching to a tab cannot release the POST guard');
+    assert.equal(await recovery.isVisible(), true);
+    assert.equal(await recovery.locator('a').getAttribute('href'), new URL(walletHome + 'history').pathname);
+    await page.evaluate(() => navigation.dispatchEvent(new Event('navigateerror')));
+    assert.deepEqual(await submit(), [false], 'cancelling a navigation cannot undo a POST');
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    assert.deepEqual(await submit(), [false], 'restoring a page cannot undo a POST');
+
+    await page.addInitScript(() => Object.defineProperty(window, 'navigation', { value: undefined }));
+    await page.goto(walletHome + 'receive');
+    await page.clock.install();
+    assert.deepEqual(await submit(), [true]);
+    await page.locator('[data-wallet-busy]').waitFor({ state: 'visible' });
     await page.clock.fastForward(31000);
     assert.deepEqual(await submit(), [false], 'elapsed time cannot make an outstanding POST safe to repeat');
-    assert.equal(await button.getAttribute('aria-busy'), 'true');
-    await page.evaluate(() => navigation.dispatchEvent(new Event('navigateerror')));
     assert.equal(await button.getAttribute('aria-busy'), null);
+    assert.equal(await button.isDisabled(), true);
     assert.equal(await page.locator('.ln-wallet__idle').isVisible(), true);
     assert.equal(await status.textContent(), '');
-    assert.deepEqual(await submit(), [true], 'a cancelled navigation releases the form');
-    console.log('Wallet feedback: validation, tab switching, animation, cancellation and duplicate POST protection PASS');
+    assert.match(await recovery.innerText(), /Check the history before trying again/);
+    console.log('Wallet feedback: validation, tab switching, animation, cancellation, recovery and duplicate POST protection PASS');
 }
 
 (async () => {

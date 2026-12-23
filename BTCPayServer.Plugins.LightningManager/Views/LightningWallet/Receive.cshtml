@@ -18,6 +18,10 @@
                 <span class="ln-wallet__idle"><span aria-hidden="true"><vc:icon symbol="qr-code" /></span>@L["Create invoice"]</span>
                 <span data-wallet-busy hidden>@L["Creating invoice…"]</span>
             </button>
+            <p class="ln-wallet__inline-error" data-wallet-recovery role="status" hidden>
+                @L["Invoice creation is unconfirmed. Check the history before trying again."]
+                <a asp-action="History" asp-route-storeId="@Model.StoreId">@L["History"]</a>
+            </p>
             <p class="ln-wallet__help">@L["Your node must be online with inbound liquidity. No passkey needed."]</p>
         </form>
     </section>
