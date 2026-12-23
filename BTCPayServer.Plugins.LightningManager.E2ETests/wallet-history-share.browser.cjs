@@ -6,9 +6,52 @@ const { chromium } = require('./bin/Debug/net10.0/.playwright/package');
 const assets = path.resolve(__dirname, '../BTCPayServer.Plugins.LightningManager/Wallet/Assets');
 const script = fs.readFileSync(path.join(assets, 'wallet.js'), 'utf8');
 const css = '*{box-sizing:border-box}body{margin:0}' + fs.readFileSync(path.join(assets, 'wallet.css'), 'utf8');
+
+async function checkPaymentFeedback(browser) {
+    const page = await browser.newPage({ serviceWorkers: 'block' });
+    await page.route('https://wallet.test/**', route => route.fulfill({ contentType: 'text/html', body: `
+        <div data-wallet-root="/wallet/">
+            <form class="ln-wallet__confirm" data-challenge-url="/challenge" action="/execute">
+                <button type="button">Confirm with passkey</button>
+            </form>
+            <p class="ln-wallet__payment-message" role="status"></p>
+        </div>` }));
+    await page.goto('https://wallet.test/wallet/send');
+    await page.evaluate(() => {
+        const status = document.querySelector('[role=status]');
+        window.stages = [];
+        window.fetch = async url => {
+            window.stages.push([new URL(url, location.href).pathname, status.textContent]);
+            return new URL(url, location.href).pathname === '/challenge'
+                ? Response.json({ challenge: 'AQ' })
+                : Response.json({ error: 'Check history' }, { status: 400 });
+        };
+        navigator.credentials.get = async () => {
+            window.stages.push(['prompt', status.textContent]);
+            const bytes = new ArrayBuffer(1);
+            return { rawId: bytes, response: { authenticatorData: bytes, clientDataJSON: bytes, signature: bytes },
+                getClientExtensionResults: () => ({}) };
+        };
+    });
+    await page.addScriptTag({ content: script });
+    const button = page.getByRole('button');
+    await button.click();
+    await page.getByText('Check history', { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.stages), [
+        ['/challenge', 'Preparing passkey confirmation…'],
+        ['prompt', 'Confirm this payment with your passkey.'],
+        ['/execute', 'Submitting payment… Keep this screen open or check the history.']
+    ]);
+    assert.equal(await button.isEnabled(), true);
+    assert.equal(await button.getAttribute('aria-busy'), null);
+    await page.close();
+    console.log('Payment feedback: challenge, prompt, submission and recovery PASS');
+}
+
 (async () => {
     const browser = await chromium.launch({ headless: true });
     try {
+        await checkPaymentFeedback(browser);
         for (const support of ['missing', 'denied', 'supported']) {
             const page = await browser.newPage();
             await page.addInitScript(support => {
@@ -33,6 +76,7 @@ const css = '*{box-sizing:border-box}body{margin:0}' + fs.readFileSync(path.join
             if (support === 'supported') {
                 await share.click();
                 assert.equal(await share.isDisabled(), true);
+                assert.equal(await share.getAttribute('aria-busy'), 'true');
                 assert.deepEqual(await page.evaluate(() => window.sharedData), { text: 'lnbc1invoice' });
                 await page.evaluate(() => window.finishShare());
                 await page.waitForFunction(() => !document.querySelector('[data-share-invoice]').disabled);
@@ -40,6 +84,7 @@ const css = '*{box-sizing:border-box}body{margin:0}' + fs.readFileSync(path.join
                     await page.evaluate(error => window.shareError = error, error);
                     await share.click();
                     await page.waitForFunction(() => !document.querySelector('[data-share-invoice]').disabled);
+                    assert.equal(await share.getAttribute('aria-busy'), null);
                     assert.equal(await page.locator('[data-share-message]').textContent(),
                         error === 'AbortError' ? '' : 'Sharing unavailable. Use Copy invoice instead.');
                 }

@@ -14,7 +14,10 @@
                 <input id="description" name="description" maxlength="200" class="form-control" placeholder="@L["What is this payment for?"]" />
             </div>
             <div class="ln-wallet__form-note"><span aria-hidden="true"><vc:icon symbol="time" /></span>@L["Invoice expires in one hour"]</div>
-            <button class="btn btn-primary w-100" type="submit"><span aria-hidden="true"><vc:icon symbol="qr-code" /></span>@L["Create invoice"]</button>
+            <button class="btn btn-primary w-100" type="submit">
+                <span class="ln-wallet__idle"><span aria-hidden="true"><vc:icon symbol="qr-code" /></span>@L["Create invoice"]</span>
+                <span data-wallet-busy hidden>@L["Creating invoice…"]</span>
+            </button>
             <p class="ln-wallet__help">@L["Your node must be online with inbound liquidity. No passkey needed."]</p>
         </form>
     </section>

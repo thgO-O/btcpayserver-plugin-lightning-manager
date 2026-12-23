@@ -7,30 +7,40 @@
     const t = key => messages[key] ?? key;
     const navigationStatus = document.querySelector('[data-wallet-navigation-status]');
     if (navigationStatus) {
-        let pendingLink = null;
-        let pendingTask = 0;
+        const tabFeedback = wallet.querySelector('#wallet-tab-feedback');
+        let pendingControl = null;
+        let queuedEvent = null;
+        let resetTimer = 0;
         const sameWindow = target => !target || target.toLowerCase() === '_self';
         const sameDocument = url => url.href.split('#')[0] === location.href.split('#')[0];
         // A submitter attribute, even when empty, overrides the form's own value.
         const submitterValue = (submitter, name, fallback) => submitter?.hasAttribute(name) ? submitter.getAttribute(name) : fallback;
         function setStatus(text) { if (navigationStatus.textContent !== text) navigationStatus.textContent = text; }
-        function clearNavigation() {
-            clearTimeout(pendingTask);
-            pendingLink?.removeAttribute('data-pending');
-            pendingLink = null;
-            delete wallet.dataset.navigating;
+        function clearActiveNavigation() {
+            clearTimeout(resetTimer);
+            const label = pendingControl?.querySelector('[data-wallet-busy]');
+            if (label) label.hidden = true;
+            pendingControl?.querySelector('.ln-wallet__busy-logo')?.remove();
+            pendingControl?.removeAttribute('aria-busy');
+            pendingControl = null;
             setStatus('');
         }
         // Wait one task so listeners later in the propagation path can still cancel the navigation.
-        function queueNavigation(event, link = null) {
-            clearTimeout(pendingTask);
-            pendingTask = setTimeout(() => {
+        function queueNavigation(event, control, status, isPost = false) {
+            queuedEvent = event;
+            setTimeout(() => {
+                if (queuedEvent !== event) return;
+                queuedEvent = null;
                 if (event.defaultPrevented) return;
-                pendingLink?.removeAttribute('data-pending');
-                pendingLink = link;
-                pendingLink?.setAttribute('data-pending', '');
-                wallet.dataset.navigating = '';
-                setStatus(link?.dataset.walletDestination ? t('Opening {0}…').replace('{0}', link.dataset.walletDestination) : t('Loading…'));
+                clearActiveNavigation();
+                pendingControl = control;
+                pendingControl.setAttribute('aria-busy', 'true');
+                if (tabFeedback) control.querySelector('.ln-wallet__tab-icon')?.append(tabFeedback.content.cloneNode(true));
+                const label = control.querySelector('[data-wallet-busy]');
+                if (label) label.hidden = false;
+                setStatus(label?.textContent || status || t('Loading…'));
+                // Only older browsers need a fallback for stopped reads. A slow POST may already have created an invoice.
+                if (!isPost && !window.navigation) resetTimer = setTimeout(clearActiveNavigation, 30000);
             });
         }
         wallet.addEventListener('click', event => {
@@ -40,20 +50,33 @@
             const url = new URL(link.href);
             if (url.origin !== location.origin || !['http:', 'https:'].includes(url.protocol)) return;
             if (sameDocument(url) && link.href.includes('#')) return;
-            queueNavigation(event, link);
+            const destination = link.dataset.walletDestination;
+            queueNavigation(event, link, destination && t('Opening {0}…').replace('{0}', destination));
         });
         wallet.addEventListener('submit', event => {
             const form = event.target;
             const submitter = event.submitter;
             if (event.defaultPrevented || form.matches('.ln-wallet__confirm')) return;
-            if ((submitterValue(submitter, 'formmethod', form.getAttribute('method')) || '').toLowerCase() === 'dialog') return;
+            const method = submitterValue(submitter, 'formmethod', form.method).toLowerCase();
+            if (method === 'dialog') return;
             if (!sameWindow(submitterValue(submitter, 'formtarget', form.getAttribute('target')))) return;
             const action = new URL(submitter?.hasAttribute('formaction') ? submitter.formAction : form.action);
             if (action.origin !== location.origin || !['http:', 'https:'].includes(action.protocol)) return;
-            queueNavigation(event);
+            const isPost = method === 'post';
+            // Cover the interval before feedback is painted as well as the active request.
+            if (isPost && (pendingControl?.form === form || (queuedEvent?.target === form && !queuedEvent.defaultPrevented))) {
+                event.preventDefault();
+                return;
+            }
+            queueNavigation(event, submitter || form.querySelector('button[type="submit"]') || form, form.dataset.walletStatus, isPost);
         });
         // Back/forward can restore this document from the BFCache with its pending UI still visible.
-        window.addEventListener('pageshow', clearNavigation);
+        window.addEventListener('pageshow', () => {
+            queuedEvent = null;
+            clearActiveNavigation();
+        });
+        // A new click can already be queued when the browser aborts the previous navigation.
+        window.navigation?.addEventListener('navigateerror', clearActiveNavigation);
     }
     let fiatRate = null;
     let fiatFormat = null;
@@ -142,13 +165,14 @@
         button.addEventListener('click', async () => {
             button.disabled = true;
             button.setAttribute('aria-busy', 'true');
-            message.textContent = t('Confirm this payment with your passkey.');
+            message.textContent = t('Preparing passkey confirmation…');
             try {
                 if (!window.isSecureContext || !navigator.credentials) throw new Error(t('A secure connection and passkey support are required.'));
                 const form = new FormData(paymentForm);
                 const publicKey = await post(paymentForm.dataset.challengeUrl, form);
                 publicKey.challenge = fromBase64(publicKey.challenge);
                 if (publicKey.allowCredentials) publicKey.allowCredentials = publicKey.allowCredentials.map(c => ({ ...c, id: fromBase64(c.id) }));
+                message.textContent = t('Confirm this payment with your passkey.');
                 const credential = await navigator.credentials.get({ publicKey });
                 if (!credential) throw new Error(t('Passkey confirmation was cancelled. No payment was submitted.'));
                 form.set('assertion', JSON.stringify({
@@ -159,7 +183,7 @@
                         userHandle: credential.response.userHandle ? toBase64(credential.response.userHandle) : null
                     }, extensions: credential.getClientExtensionResults()
                 }));
-                message.textContent = t('Payment submitted. Keep this screen open or check the history.');
+                message.textContent = t('Submitting payment… Keep this screen open or check the history.');
                 const result = await post(paymentForm.action, form);
                 window.location.assign(result.url);
             } catch (error) {
@@ -186,11 +210,15 @@
             shareInvoice.addEventListener('click', async () => {
                 const message = document.querySelector('[data-share-message]');
                 shareInvoice.disabled = true;
+                shareInvoice.setAttribute('aria-busy', 'true');
                 message.textContent = '';
                 try { await navigator.share(data); }
                 catch (error) {
                     if (error.name !== 'AbortError') message.textContent = t('Sharing unavailable. Use Copy invoice instead.');
-                } finally { shareInvoice.disabled = false; }
+                } finally {
+                    shareInvoice.disabled = false;
+                    shareInvoice.removeAttribute('aria-busy');
+                }
             });
         }
     }
