@@ -8,6 +8,7 @@ using BTCPayServer.Plugins.LightningManager.Services;
 using BTCPayServer.Plugins.LightningManager.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Localization;
 
 namespace BTCPayServer.Plugins.LightningManager.Controllers;
 
@@ -16,6 +17,7 @@ namespace BTCPayServer.Plugins.LightningManager.Controllers;
 [ServiceFilter(typeof(LightningManagerInternalNodeAuthorizationFilter))]
 public class LightningManagerController : Controller
 {
+    private readonly IStringLocalizer? _text;
     private readonly IStoreLightningManagerContextFactory _contextFactory;
     private readonly LightningManagerService _lightningManagerService;
     private readonly LightningManagerResultStore _resultStore;
@@ -27,8 +29,10 @@ public class LightningManagerController : Controller
         LightningManagerService lightningManagerService,
         LightningManagerResultStore resultStore,
         LightningManagerChannelConfirmationStore channelConfirmationStore,
-        LightningManagerPaymentConfirmationStore paymentConfirmationStore)
+        LightningManagerPaymentConfirmationStore paymentConfirmationStore,
+        IStringLocalizer? text = null)
     {
+        _text = text;
         _contextFactory = contextFactory;
         _lightningManagerService = lightningManagerService;
         _resultStore = resultStore;
@@ -113,15 +117,17 @@ public class LightningManagerController : Controller
         [FromRoute] string cryptoCode,
         [FromForm] string? bolt11,
         [FromForm] string? amountSats,
-        [FromForm] string? maxFeeSats)
+        [FromForm] string? maxFeeSats,
+        [FromForm] string? feeUnit = null)
     {
         var context = _contextFactory.Create(HttpContext.GetStoreData(), cryptoCode);
         var model = CreatePageModel<SendViewModel>(context, "Pay", LightningManagerNavPages.Send);
         model.Bolt11 = bolt11;
         model.AmountSats = amountSats;
         model.MaxFeeSats = maxFeeSats;
+        model.FeeUnit = feeUnit;
 
-        if (_lightningManagerService.TryCreateSendPreview(context, bolt11, amountSats, maxFeeSats, out var preview, out var error))
+        if (_lightningManagerService.TryCreateSendPreview(context, bolt11, amountSats, maxFeeSats, out var preview, out var error, feeUnit))
         {
             model.Preview = preview;
             model.PaymentConfirmationToken = _paymentConfirmationStore.Create(
@@ -131,7 +137,8 @@ public class LightningManagerController : Controller
                 context.BackendFingerprint,
                 preview!.Bolt11,
                 preview.UserAmountSats,
-                preview.MaxFeeSats);
+                preview.MaxFeeSats,
+                preview.MaxFeePercent);
         }
         else
         {
@@ -148,7 +155,8 @@ public class LightningManagerController : Controller
         [FromForm] string? amountSats,
         [FromForm] string? maxFeeSats,
         CancellationToken cancellationToken,
-        [FromForm] string? confirmationToken = null)
+        [FromForm] string? confirmationToken = null,
+        [FromForm] string? feeUnit = null)
     {
         var context = _contextFactory.Create(HttpContext.GetStoreData(), cryptoCode);
         var userId = User.GetId();
@@ -161,7 +169,8 @@ public class LightningManagerController : Controller
                 context.BackendFingerprint,
                 bolt11,
                 amountSats,
-                maxFeeSats))
+                maxFeeSats,
+                feeUnit))
         {
             result = new SendExecutionResult
             {
@@ -175,7 +184,8 @@ public class LightningManagerController : Controller
                 bolt11,
                 amountSats,
                 maxFeeSats,
-                cancellationToken);
+                cancellationToken,
+                feeUnit);
         }
 
         var resultId = _resultStore.StorePayment(
@@ -200,7 +210,7 @@ public class LightningManagerController : Controller
     {
         var context = _contextFactory.Create(HttpContext.GetStoreData(), cryptoCode);
         var result = await _lightningManagerService.ConnectPeerAsync(context, nodeUri, cancellationToken);
-        TempData[result.IsSuccess ? WellKnownTempData.SuccessMessage : WellKnownTempData.ErrorMessage] = result.Message;
+        TempData[result.IsSuccess ? WellKnownTempData.SuccessMessage : WellKnownTempData.ErrorMessage] = _text?[result.Message].Value ?? result.Message;
         return RedirectToAction(nameof(Peers), new { storeId = context.StoreId, cryptoCode = context.CryptoCode });
     }
 
@@ -334,7 +344,7 @@ public class LightningManagerController : Controller
     private T CreatePageModel<T>(StoreLightningManagerContext context, string title, string activePage)
         where T : LightningManagerPageViewModel, new()
     {
-        ViewData.SetLayoutModel(new LayoutModel(activePage, $"{context.CryptoCode} Lightning Manager: {title}")
+        ViewData.SetLayoutModel(new LayoutModel(activePage, $"{context.CryptoCode} Lightning Manager: {_text?[title].Value ?? title}")
             .SetCategory(WellKnownCategories.ForLightning(context.CryptoCode)));
 
         var model = new T
@@ -342,6 +352,7 @@ public class LightningManagerController : Controller
             StoreId = context.StoreId,
             CryptoCode = context.CryptoCode,
             BackendDisplayName = context.DisplayName,
+            SupportsFeePercent = context.BackendType == LightningBackendTypes.CLightning,
             Capabilities = context.Capabilities,
             IsInternalNode = context.IsInternalNode,
             IsConfigured = context.IsConfigured,

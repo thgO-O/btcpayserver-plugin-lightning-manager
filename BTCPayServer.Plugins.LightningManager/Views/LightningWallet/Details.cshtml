@@ -9,7 +9,7 @@
 @section PageHeadContent {
     <link href="~/main/qrcode.css" rel="stylesheet" asp-append-version="true" />
 }
-<div class="ln-wallet__page-heading"><h1>@(incoming ? "Invoice" : "Payment")</h1></div>
+<div class="ln-wallet__page-heading"><h1>@(incoming ? L["Invoice"].Value : L["Payment"].Value)</h1></div>
 <div class="ln-wallet__form-grid">
     <section class="ln-wallet__card ln-wallet__form-card ln-wallet__receipt">
         <span class="ln-wallet__receipt-icon @(op.State == "Settled" ? "is-success" : "")" aria-hidden="true"><vc:icon symbol="@(op.State == "Settled" ? "checkmark" : incoming ? "payment-receive" : "payment-send")" /></span>
@@ -19,33 +19,42 @@
         }
         else
         {
-            <p class="ln-wallet__receipt-amount ln-wallet__receipt-unavailable" data-operation-amount>@(incoming ? "Received amount unavailable" : "Paid amount unavailable")</p>
+            <p class="ln-wallet__receipt-amount ln-wallet__receipt-unavailable" data-operation-amount>@(incoming ? L["Received amount unavailable"].Value : L["Paid amount unavailable"].Value)</p>
         }
-        <span class="ln-wallet__fiat" data-fiat-sats="@((op.DisplayAmountMsat / 1000m)?.ToString(CultureInfo.InvariantCulture))" hidden></span>
-        <p class="ln-wallet__receipt-description">@(string.IsNullOrEmpty(op.Description) ? (incoming ? "Lightning invoice" : "Lightning payment") : op.Description)</p>
-        <p class="ln-wallet__status" role="status" data-state="@op.State" data-status-url="@Url.Action("Status", "LightningWallet", new { storeId = Model.StoreId, id = op.Id })" data-final="@((op.IsFinal && !op.RequiresReconciliation).ToString().ToLowerInvariant())">@op.State</p>
+        @if (op.FiatQuote is { } quote)
+        {
+            <span class="ln-wallet__fiat" data-historical-fiat>@quote.Format(op.DisplayAmountMsat, Model.FiatCulture)</span>
+            <p class="ln-wallet__help">@L["Quote at creation"] · <time datetime="@quote.QuotedAt.ToString("O")" data-local-time>@quote.QuotedAt.ToString("u")</time><br />
+                1 BTC ≈ @quote.Currency @quote.Rate.ToString("#,0.############################", Model.FiatCulture)</p>
+        }
+        else
+        {
+            <p class="ln-wallet__help">@L["No historical quote available."]</p>
+        }
+        <p class="ln-wallet__receipt-description">@(string.IsNullOrEmpty(op.Description) ? (incoming ? L["Lightning invoice"].Value : L["Lightning payment"].Value) : op.Description)</p>
+        <p class="ln-wallet__status" role="status" data-state="@op.State" data-status-url="@Url.Action("Status", "LightningWallet", new { storeId = Model.StoreId, id = op.Id })" data-final="@((op.IsFinal && !op.RequiresReconciliation).ToString().ToLowerInvariant())">@L[op.State]</p>
         <p class="ln-wallet__status-error ln-wallet__inline-error" role="status"></p>
         @if (!incoming)
         {
             <div class="ln-wallet__notice ln-wallet__notice-warning" data-payment-failure hidden="@(op.State != "Failed")" role="status" aria-live="polite">
                 <span class="ln-wallet__notice-icon" aria-hidden="true"><vc:icon symbol="warning" /></span>
-                <div><strong>Payment failed</strong><p data-failure-message>@op.FailureMessage</p><p class="mt-2">Use the payment hash in Payment details to inspect it on your node. It is never retried automatically.</p></div>
+                <div><strong>@L["Payment failed"]</strong><p data-failure-message>@(op.FailureMessage is null ? null : L[op.FailureMessage].Value)</p><p class="mt-2">@L["Use the payment hash in Payment details to inspect it on your node. It is never retried automatically."]</p></div>
             </div>
             @if (op.State != "Settled")
             {
-                <div class="ln-wallet__notice ln-wallet__notice-warning"><span class="ln-wallet__notice-icon" aria-hidden="true"><vc:icon symbol="warning" /></span><p>Check this payment or your node before paying again. It is never resent automatically.</p></div>
+                <div class="ln-wallet__notice ln-wallet__notice-warning"><span class="ln-wallet__notice-icon" aria-hidden="true"><vc:icon symbol="warning" /></span><p>@L["Check this payment or your node before paying again. It is never resent automatically."]</p></div>
             }
         }
         @if (op.State == "Settled" && op.SettledAmountMsat != op.AmountMsat)
         {
-            <div class="ln-wallet__notice ln-wallet__notice-warning"><span class="ln-wallet__notice-icon" aria-hidden="true"><vc:icon symbol="warning" /></span><p>The @(incoming ? "requested" : "reviewed") amount was @((op.AmountMsat / 1000m).ToString("#,0.###", CultureInfo.InvariantCulture)) sats.
+            <div class="ln-wallet__notice ln-wallet__notice-warning"><span class="ln-wallet__notice-icon" aria-hidden="true"><vc:icon symbol="warning" /></span><p>@L[incoming ? "The requested amount was {0} sats." : "The reviewed amount was {0} sats.", (op.AmountMsat / 1000m).ToString("#,0.###", CultureInfo.InvariantCulture)]
                 @if (incoming)
                 {
-                    @(op.SettledAmountMsat is null ? "The node's received amount has not been retrieved yet." : "The sender paid a different amount.")
+                    @(op.SettledAmountMsat is null ? L["The node's received amount has not been retrieved yet."].Value : L["The sender paid a different amount."].Value)
                 }
                 else
                 {
-                    @(op.SettledAmountMsat is null ? "The node's paid amount has not been retrieved yet." : "The node reports a different paid amount. This invoice may have been paid through another interface.")
+                    @(op.SettledAmountMsat is null ? L["The node's paid amount has not been retrieved yet."].Value : L["The node reports a different paid amount. This invoice may have been paid through another interface."].Value)
                 }
             </p></div>
         }
@@ -53,21 +62,21 @@
         {
             <div class="ln-wallet__qr"><vc:qr-code data="@("lightning:" + op.Bolt11)" /></div>
             <div class="ln-wallet__invoice-actions">
-                <button type="button" class="btn btn-primary" data-clipboard-target="#wallet-invoice"><span aria-hidden="true"><vc:icon symbol="actions-copy" /></span>Copy invoice</button>
-                <button type="button" class="btn btn-secondary" data-share-invoice hidden>Share invoice</button>
+                <button type="button" class="btn btn-primary" data-clipboard-target="#wallet-invoice"><span aria-hidden="true"><vc:icon symbol="actions-copy" /></span>@L["Copy invoice"]</button>
+                <button type="button" class="btn btn-secondary" data-share-invoice hidden>@L["Share invoice"]</button>
             </div>
             <p data-share-message role="status" class="ln-wallet__inline-error"></p>
-            <p id="wallet-invoice" class="ln-wallet__invoice font-monospace" tabindex="0" aria-label="Lightning invoice">@op.Bolt11</p>
-            <p class="ln-wallet__help">Expires <time datetime="@op.ExpiresAt?.ToString("O")" data-local-time>@op.ExpiresAt?.ToString("u")</time>. This page updates when paid; your node can still receive after you close it.</p>
+            <p id="wallet-invoice" class="ln-wallet__invoice font-monospace" tabindex="0" aria-label="@L["Lightning invoice"]">@op.Bolt11</p>
+            <p class="ln-wallet__help">@L["Expires"] <time datetime="@op.ExpiresAt?.ToString("O")" data-local-time>@op.ExpiresAt?.ToString("u")</time>. @L["This page updates when paid; your node can still receive after you close it."]</p>
         }
         @if (op.FeeMsat is long fee)
         {
-            <div class="ln-wallet__receipt-fee">Routing fee: @((fee / 1000m).ToString("0.###", CultureInfo.InvariantCulture)) sats<span class="ln-wallet__fiat" data-fiat-sats="@((fee / 1000m).ToString(CultureInfo.InvariantCulture))" hidden></span></div>
+            <div class="ln-wallet__receipt-fee">@L["Routing fee"] · @((fee / 1000m).ToString("0.###", CultureInfo.InvariantCulture)) sats<span class="ln-wallet__fiat">@op.FiatQuote?.Format(fee, Model.FiatCulture)</span></div>
         }
-        <details class="ln-wallet__details"><summary>Payment details</summary><dl class="ln-wallet__review"><div><dt>Payment hash</dt><dd class="font-monospace text-break">@op.PaymentHash</dd></div><div><dt>Created</dt><dd><time datetime="@op.CreatedAt.ToString("O")" data-local-time>@op.CreatedAt.ToString("u")</time></dd></div></dl></details>
+        <details class="ln-wallet__details"><summary>@L["Payment details"]</summary><dl class="ln-wallet__review"><div><dt>@L["Payment hash"]</dt><dd class="font-monospace text-break">@op.PaymentHash</dd></div><div><dt>@L["Created"]</dt><dd><time datetime="@op.CreatedAt.ToString("O")" data-local-time>@op.CreatedAt.ToString("u")</time></dd></div></dl></details>
         @if (!awaitingPayment)
         {
-            <a href="@Url.LightningWalletRoot(Model.StoreId)" class="btn btn-secondary w-100 mt-3">Back to wallet</a>
+            <a href="@Url.LightningWalletRoot(Model.StoreId)" class="btn btn-secondary w-100 mt-3">@L["Back to wallet"]</a>
         }
     </section>
 </div>

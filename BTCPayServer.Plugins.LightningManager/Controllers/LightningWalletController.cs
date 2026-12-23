@@ -1,3 +1,4 @@
+using System.Globalization;
 using BTCPayServer.Abstractions.Constants;
 using BTCPayServer.Abstractions.Extensions;
 using BTCPayServer.Client;
@@ -8,11 +9,13 @@ using BTCPayServer.Lightning;
 using BTCPayServer.Plugins.LightningManager.Filters;
 using BTCPayServer.Plugins.LightningManager.Services;
 using BTCPayServer.Plugins.LightningManager.Wallet;
+using BTCPayServer.Plugins.Translations;
 using BTCPayServer.Services;
 using BTCPayServer.Services.Stores;
 using BTCPayServer.Services.Rates;
 using BTCPayServer.Rating;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Localization;
 using Microsoft.AspNetCore.Identity;
 using WalletRepository = BTCPayServer.Plugins.LightningManager.Wallet.WalletRepository;
 using Microsoft.AspNetCore.Authorization;
@@ -33,7 +36,8 @@ public sealed class LightningWalletController(
     ApplicationDbContextFactory users, Fido2Service fido2,
     WalletAuthorizationStore confirmations, TimeProvider clock,
     PermissionService permissions, UserManager<ApplicationUser> userManager, UserService userService,
-    RateFetcher rates, DefaultRulesCollection defaultRules, CurrencyNameTable currencies) : Controller
+    RateFetcher rates, DefaultRulesCollection defaultRules, CurrencyNameTable currencies,
+    IStringLocalizer text, TranslationsAccessor translations) : Controller
 {
     private string StoreId => HttpContext.GetStoreData().Id;
     private string UserId => User.GetId()!;
@@ -58,12 +62,22 @@ public sealed class LightningWalletController(
         return node;
     }
 
+    private CultureInfo GetFiatCulture()
+    {
+        // BTCPay sets the language of the page independently of the server's number format.
+        var language = translations.Current.LanguageMetadata.Code?.Replace('_', '-') ?? "en";
+        try { return CultureInfo.GetCultureInfo(language, predefinedOnly: true); }
+        catch (CultureNotFoundException) { return CultureInfo.GetCultureInfo("en"); }
+    }
+
     private async Task<WalletPageModel> ModelAsync(WalletNode node, CancellationToken token)
     {
         await using var db = users.CreateContext();
         return new WalletPageModel
         {
             StoreId = StoreId, StoreName = HttpContext.GetStoreData().StoreName, Enabled = true, IsInternal = node.Context.IsInternalNode,
+            FiatCulture = GetFiatCulture(),
+            SupportsFeePercent = node.Context.BackendType == LightningBackendTypes.CLightning,
             HasPasskey = await db.Fido2Credentials.AnyAsync(x => x.ApplicationUserId == UserId && x.Type == Fido2Credential.CredentialType.Passkey, token)
         };
     }
@@ -128,7 +142,7 @@ public sealed class LightningWalletController(
         var node = await NodeAsync(cancellationToken);
         var balance = await node.Context.Client!.GetBalance(cancellationToken);
         var sats = balance.OffchainBalance?.Local?.ToUnit(LightMoneyUnit.Satoshi);
-        return sats is null ? StatusCode(503, new { error = "Balance is unavailable." }) : Json(new { balanceSats = sats });
+        return sats is null ? StatusCode(503, new { error = text["Balance is unavailable."].Value }) : Json(new { balanceSats = sats });
     }
 
     [HttpGet("history/data")]
@@ -145,26 +159,36 @@ public sealed class LightningWalletController(
     public async Task<IActionResult> FiatRate(CancellationToken cancellationToken)
     {
         await NodeAsync(cancellationToken);
-        var store = await stores.FindStore(StoreId, UserId);
-        if (store is null) return NotFound();
-        var blob = store.GetStoreBlob();
-        var currency = currencies.GetCurrencyData(blob.DefaultCurrency, false);
-        if (currency is null || currency.Crypto || currency.Divisibility is < 0 or > 20)
-            return Json(new { available = false });
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var quote = await QuoteAsync(cancellationToken);
+        return quote is null ? Json(new { available = false }) :
+            Json(new { available = true, currency = quote.Currency, divisibility = quote.Divisibility, rate = quote.Rate });
+    }
+
+    private async Task<WalletFiatQuote?> QuoteAsync(CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
         try
         {
+            var blob = HttpContext.GetStoreData().GetStoreBlob();
+            var currency = currencies.GetCurrencyData(blob.DefaultCurrency, false);
+            if (currency is null || currency.Crypto || currency.Divisibility is < 0 or > 20)
+                return null;
             var result = await rates.FetchRate(new CurrencyPair("BTC", currency.Code),
                 blob.GetRateRules(defaultRules), new StoreIdRateContext(StoreId), timeout.Token).WaitAsync(timeout.Token);
-            if (result.Errors.Count != 0 || result.BidAsk is null || result.BidAsk.Center <= 0)
-                return Json(new { available = false });
-            return Json(new { available = true, currency = currency.Code, divisibility = currency.Divisibility,
-                rate = result.BidAsk.Center });
+            if (result.Errors.Count != 0 || result.BidAsk is null) return null;
+            var rate = result.BidAsk.Center;
+            if (rate <= 0 || rate > decimal.MaxValue / 100_000_000m) return null;
+            return new WalletFiatQuote
+            {
+                Currency = currency.Code, Divisibility = currency.Divisibility,
+                Rate = rate, QuotedAt = clock.GetUtcNow()
+            };
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception) when (!token.IsCancellationRequested)
         {
-            return Json(new { available = false });
+            // A quote is optional, even when the store's rate provider is unavailable.
+            return null;
         }
     }
 
@@ -176,11 +200,11 @@ public sealed class LightningWalletController(
     }
 
     [HttpPost("send/preview")]
-    public async Task<IActionResult> Preview(string? bolt11, string? amountSats, string? maxFeeSats, CancellationToken cancellationToken)
+    public async Task<IActionResult> Preview(string? bolt11, string? amountSats, string? maxFeeSats, CancellationToken cancellationToken, string? feeUnit = null)
     {
         var node = await NodeAsync(cancellationToken);
         var model = await ModelAsync(node, cancellationToken);
-        model.Preview = wallet.Preview(node, bolt11, amountSats, maxFeeSats);
+        model.Preview = wallet.Preview(node, bolt11, amountSats, maxFeeSats, feeUnit);
         if (model.HasPasskey)
         {
             var options = await fido2.RequestLogin(null);
@@ -212,13 +236,14 @@ public sealed class LightningWalletController(
         var result = await fido2.CompleteLogin(UserId, assertion, entry.Options, passKey: true);
         if (result is not Fido2Service.LoginResult.Success success || success.UserId != UserId)
             throw new WalletException("Passkey verification failed. Review the payment again.");
-        if (entry.ExpiresAt <= clock.GetUtcNow())
-            throw new WalletException("This confirmation expired. Review the payment again.");
+        var quote = await QuoteAsync(cancellationToken);
         // Recheck store/backend and session authorization after WebAuthn verification.
         node = await NodeAsync(cancellationToken);
+        if (entry.ExpiresAt <= clock.GetUtcNow())
+            throw new WalletException("This confirmation expired. Review the payment again.");
         if (node.Identity != entry.NodeIdentity || node.Context.BackendFingerprint != entry.ConfigurationFingerprint)
             throw new WalletException("The Lightning configuration changed. Review the payment again.");
-        var operation = await wallet.PayAsync(node, UserId, entry.Preview);
+        var operation = await wallet.PayAsync(node, UserId, entry.Preview, quote);
         return Json(new { url = Url.Action(nameof(Details), new { storeId = StoreId, id = operation.Id }) });
     }
 
@@ -234,7 +259,7 @@ public sealed class LightningWalletController(
     {
         var node = await NodeAsync(cancellationToken);
         if (!ModelState.IsValid) throw new WalletException("Enter a positive whole number of sats.");
-        var operation = await wallet.ReceiveAsync(node, UserId, amountSats, description, cancellationToken);
+        var operation = await wallet.ReceiveAsync(node, UserId, amountSats, description, cancellationToken, await QuoteAsync(cancellationToken));
         return RedirectToAction(nameof(Details), new { storeId = StoreId, id = operation.Id });
     }
 
@@ -258,12 +283,12 @@ public sealed class LightningWalletController(
         var operation = await repository.GetAsync(id, StoreId, node.Identity, cancellationToken);
         if (operation is null) return NotFound();
         await wallet.ReconcileAsync(node, operation, cancellationToken);
-        return Json(new { state = operation.State, final = operation.IsFinal && !operation.RequiresReconciliation,
-            failureMessage = operation.FailureMessage });
+        return Json(new { state = operation.State, stateLabel = text[operation.State].Value, final = operation.IsFinal && !operation.RequiresReconciliation,
+            failureMessage = operation.FailureMessage is { } failure ? text[failure].Value : null });
     }
 }
 
-public sealed class WalletExceptionFilter(ILogger<WalletExceptionFilter> logger) : IExceptionFilter
+public sealed class WalletExceptionFilter(ILogger<WalletExceptionFilter> logger, IStringLocalizer text) : IExceptionFilter
 {
     public void OnException(ExceptionContext context)
     {
@@ -271,7 +296,7 @@ public sealed class WalletExceptionFilter(ILogger<WalletExceptionFilter> logger)
         var status = context.Exception is WalletException ? 400 : 503;
         logger.LogWarning("Wallet request failed ({ErrorType})", context.Exception.GetType().Name);
         context.Result = context.HttpContext.Request.Headers.Accept.Any(x => x?.Contains("application/json", StringComparison.Ordinal) is true)
-            ? new JsonResult(new { error = message }) { StatusCode = status }
+            ? new JsonResult(new { error = text[message].Value }) { StatusCode = status }
             : new ViewResult { ViewName = "Error", StatusCode = status,
                 ViewData = new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary<WalletPageModel>(
                     new Microsoft.AspNetCore.Mvc.ModelBinding.EmptyModelMetadataProvider(), context.ModelState)

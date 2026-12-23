@@ -22,6 +22,8 @@ public sealed class WalletOperation
     public long? SettledAmountMsat { get; set; }
     public long? FeeMsat { get; set; }
     public long? MaxFeeSats { get; set; }
+    public decimal? MaxFeePercent { get; init; }
+    public WalletFiatQuote? FiatQuote { get; init; }
     public string State { get; set; } = "Pending";
     public string? FailureReason { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
@@ -46,6 +48,7 @@ public sealed class WalletDbContext(DbContextOptions<WalletDbContext> options) :
         var op = modelBuilder.Entity<WalletOperation>();
         op.ToTable("LightningManagerWalletOperations");
         op.HasKey(x => x.Id);
+        op.ComplexProperty(x => x.FiatQuote).IsRequired(false);
         op.Ignore(x => x.IsFinal);
         op.Ignore(x => x.RequiresReconciliation);
         op.Ignore(x => x.DisplayAmountMsat);

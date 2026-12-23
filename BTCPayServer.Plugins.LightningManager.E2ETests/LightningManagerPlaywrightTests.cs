@@ -240,18 +240,16 @@ public partial class LightningManagerPlaywrightTests(ITestOutputHelper output) :
             await PayThroughUiAsync(
                 tester,
                 storeId,
-                scenario.Recipient,
+                scenario,
                 $"{scenario.Name} fixed",
                 amountless: false,
-                scenario.IsInternalNode,
                 timeout.Token);
             await PayThroughUiAsync(
                 tester,
                 storeId,
-                scenario.Recipient,
+                scenario,
                 $"{scenario.Name} amountless",
                 amountless: true,
-                scenario.IsInternalNode,
                 timeout.Token);
 
             if (backend != ManagedBackend.Eclair)
@@ -536,14 +534,13 @@ public partial class LightningManagerPlaywrightTests(ITestOutputHelper output) :
     private static async Task PayThroughUiAsync(
         PlaywrightTester tester,
         string storeId,
-        ILightningClient recipient,
+        BackendScenario scenario,
         string description,
         bool amountless,
-        bool isInternalNode,
         CancellationToken cancellationToken)
     {
         var expectedAmount = LightMoney.Satoshis(PaymentAmountSats);
-        var invoice = await recipient.CreateInvoice(
+        var invoice = await scenario.Recipient.CreateInvoice(
             amountless ? LightMoney.Zero : expectedAmount,
             $"Lightning Manager UI E2E {description} {Guid.NewGuid():N}",
             TimeSpan.FromMinutes(5),
@@ -551,7 +548,7 @@ public partial class LightningManagerPlaywrightTests(ITestOutputHelper output) :
         var parsedInvoice = BOLT11PaymentRequest.Parse(invoice.BOLT11, Network.RegTest);
 
         await tester.GoToUrl(ManagerUrl(storeId, "send"));
-        await AssertInternalNodeNoticeAsync(tester, isInternalNode);
+        await AssertInternalNodeNoticeAsync(tester, scenario.IsInternalNode);
         await Expect(tester.Page.Locator("[aria-label='Payment progress'] [aria-current='step'] > span:last-child"))
             .ToHaveTextAsync("Invoice");
         await tester.Page.Locator("#bolt11").FillAsync($"LIGHTNING:{invoice.BOLT11.ToUpperInvariant()}");
@@ -566,12 +563,18 @@ public partial class LightningManagerPlaywrightTests(ITestOutputHelper output) :
             await Expect(amountInput).ToHaveValueAsync(string.Empty);
         }
 
-        await tester.Page.Locator("#maxFeeSats").FillAsync(MaxFeeSats.ToString(CultureInfo.InvariantCulture));
+        var cln = scenario.Managed is BTCPayServer.Lightning.CLightning.CLightningClient;
+        await Expect(tester.Page.Locator("[name=feeUnit]")).ToHaveCountAsync(cln ? 1 : 0);
+        var percentage = !amountless && cln;
+        if (percentage) await tester.Page.Locator("[name=feeUnit]").SelectOptionAsync("percent");
+        await tester.Page.Locator("#maxFeeSats").FillAsync(percentage ? "0.4" : MaxFeeSats.ToString(CultureInfo.InvariantCulture));
         await tester.Page.GetByRole(AriaRole.Button, new() { Name = "Review payment" }).ClickAsync();
         await Expect(tester.Page.GetByRole(AriaRole.Heading, new() { Name = "Review payment" }))
             .ToBeVisibleAsync();
         await Expect(tester.Page.Locator("[aria-label='Payment progress'] [aria-current='step'] > span:last-child"))
             .ToHaveTextAsync("Review");
+        if (percentage)
+            await Expect(tester.Page.GetByText("0.4% (2 sats)", new() { Exact = true })).ToBeVisibleAsync();
         await Expect(tester.Page.Locator("#execute-payment-form input[name=confirmationToken]"))
             .ToHaveValueAsync(new Regex("^[0-9a-f]{32}$"));
         await Expect(tester.Page.Locator("#payment-amount"))
@@ -611,7 +614,7 @@ public partial class LightningManagerPlaywrightTests(ITestOutputHelper output) :
         await WaitUntilAsync(
             async () =>
             {
-                var settled = await recipient.GetInvoice(invoice.Id, cancellationToken);
+                var settled = await scenario.Recipient.GetInvoice(invoice.Id, cancellationToken);
                 return settled.Status == LightningInvoiceStatus.Paid && settled.AmountReceived == expectedAmount;
             },
             "The destination did not receive the expected payment amount.",

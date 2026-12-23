@@ -28,7 +28,8 @@ public sealed class LightningManagerPaymentConfirmationStore
         string backendFingerprint,
         string bolt11,
         long? amountSats,
-        long? maxFeeSats)
+        long? maxFeeSats,
+        decimal? maxFeePercent = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         ArgumentException.ThrowIfNullOrWhiteSpace(storeId);
@@ -39,7 +40,7 @@ public sealed class LightningManagerPaymentConfirmationStore
         {
             throw new ArgumentOutOfRangeException(nameof(amountSats));
         }
-        if (maxFeeSats is <= 0)
+        if (maxFeeSats is <= 0 || maxFeePercent is <= 0 or > 100 || (maxFeeSats.HasValue && maxFeePercent.HasValue))
         {
             throw new ArgumentOutOfRangeException(nameof(maxFeeSats));
         }
@@ -54,7 +55,8 @@ public sealed class LightningManagerPaymentConfirmationStore
                 backendFingerprint,
                 NormalizeBolt11(bolt11),
                 amountSats,
-                maxFeeSats),
+                maxFeeSats,
+                maxFeePercent),
             _lifetime);
         return token;
     }
@@ -67,7 +69,8 @@ public sealed class LightningManagerPaymentConfirmationStore
         string backendFingerprint,
         string? bolt11,
         string? amountSats,
-        string? maxFeeSats)
+        string? maxFeeSats,
+        string? feeUnit = null)
     {
         if (string.IsNullOrWhiteSpace(bolt11) ||
             !Guid.TryParseExact(token, "N", out _) ||
@@ -79,7 +82,7 @@ public sealed class LightningManagerPaymentConfirmationStore
             !string.Equals(confirmation.BackendFingerprint, backendFingerprint, StringComparison.Ordinal) ||
             !string.Equals(confirmation.Bolt11, NormalizeBolt11(bolt11), StringComparison.Ordinal) ||
             !MatchesOptionalValue(confirmation.AmountSats, amountSats) ||
-            !MatchesOptionalValue(confirmation.MaxFeeSats, maxFeeSats) ||
+            !confirmation.MatchesFee(maxFeeSats, feeUnit) ||
             !confirmation.TryConsume())
         {
             return false;
@@ -117,7 +120,8 @@ public sealed class LightningManagerPaymentConfirmationStore
         string backendFingerprint,
         string bolt11,
         long? amountSats,
-        long? maxFeeSats)
+        long? maxFeeSats,
+        decimal? maxFeePercent = null)
     {
         private int _consumed;
 
@@ -127,7 +131,9 @@ public sealed class LightningManagerPaymentConfirmationStore
         public string BackendFingerprint { get; } = backendFingerprint;
         public string Bolt11 { get; } = bolt11;
         public long? AmountSats { get; } = amountSats;
-        public long? MaxFeeSats { get; } = maxFeeSats;
+        public bool MatchesFee(string? amount, string? unit) => maxFeePercent is decimal percent
+            ? unit == "percent" && amount == percent.ToString("0.####", CultureInfo.InvariantCulture)
+            : unit is null or "sats" && MatchesOptionalValue(maxFeeSats, amount);
 
         public bool TryConsume()
         {
