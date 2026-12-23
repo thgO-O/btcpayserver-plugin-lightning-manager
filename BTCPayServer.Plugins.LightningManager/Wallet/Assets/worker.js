@@ -7,11 +7,16 @@ self.addEventListener('install', event => {
     event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(publicAssets.map(url => new Request(url, { credentials: 'omit' })))).then(() => self.skipWaiting()));
 });
 async function activateWallet() {
-    // Cache storage is shared across stores. Older releases also used tags like "history-share".
-    const walletCache = /^ln-wallet-\d+\.\d+\.\d+-(?:[a-z-]+-)?(\/.*)$/;
-    const obsolete = (await caches.keys()).filter(name =>
-        name !== cacheName && walletCache.exec(name)?.[1] === root.pathname);
-    await Promise.all(obsolete.map(name => caches.delete(name)));
+    try {
+        // Cache storage is shared across stores. Older releases also used tags like "history-share".
+        const walletCache = /^ln-wallet-\d+\.\d+\.\d+-(?:[a-z-]+-)?(\/.*)$/;
+        const obsolete = (await caches.keys()).filter(name =>
+            name !== cacheName && walletCache.exec(name)?.[1] === root.pathname);
+        await Promise.all(obsolete.map(name => caches.delete(name)));
+    } catch {
+        // Fallbacks already target the active cache, so cleanup can safely fail.
+        console.warn('Could not remove old Lightning wallet caches.');
+    }
     await self.clients.claim();
 }
 self.addEventListener('activate', event => event.waitUntil(activateWallet()));
