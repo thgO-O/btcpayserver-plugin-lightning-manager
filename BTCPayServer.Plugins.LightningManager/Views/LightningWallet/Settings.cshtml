@@ -10,7 +10,14 @@
             </div>
             <div class="ln-wallet__setting-info"><span aria-hidden="true"><vc:icon symbol="key" /></span><div><h2>@L["Passkey for every payment"]</h2><p>@L["Each operator confirms payments with their own passkey."]</p></div></div>
             <div class="ln-wallet__setting-info"><span aria-hidden="true"><vc:icon symbol="wallet-wallet" /></span><div><h2>@L["Shared funds"]</h2><p>@L["Uses the node's shared funds; no individual balances. Manager and API permissions are unchanged."]</p></div></div>
-            <button class="btn btn-primary w-100" type="submit">@L["Save"]</button>
+            <button class="btn btn-primary w-100" type="submit">
+                <span class="ln-wallet__idle">@L["Save"]</span>
+                <span data-wallet-busy hidden>@L["Saving settings…"]</span>
+            </button>
+            <p class="ln-wallet__inline-error" data-wallet-recovery role="status" hidden>
+                @L["Reopen settings to check whether your changes were saved."]
+                <a asp-action="Settings" asp-route-storeId="@Model.StoreId">@L["Settings"]</a>
+            </p>
         </form>
         <details class="ln-wallet__details"><summary>@L["About Wallet Mode"]</summary><p>@L["Disabling Wallet Mode keeps your history. Submitted payments continue to be checked with the node."]</p></details>
     </section>

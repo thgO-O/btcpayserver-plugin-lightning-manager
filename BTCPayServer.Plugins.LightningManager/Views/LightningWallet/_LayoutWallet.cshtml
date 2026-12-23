@@ -12,10 +12,12 @@
         "Fiat estimates unavailable. Payments are in sats.",
         "Sign in again, then check the history before retrying.",
         "Operation unavailable. Check the history before retrying.",
+        "Preparing passkey confirmation…",
         "Confirm this payment with your passkey.",
         "A secure connection and passkey support are required.",
         "Passkey confirmation was cancelled. No payment was submitted.",
-        "Payment submitted. Keep this screen open or check the history.",
+        "Submitting payment… Keep this screen open or check the history.",
+        "Payment status is unknown. Check the history before retrying.",
         "Scan a Lightning invoice",
         "Sharing unavailable. Use Copy invoice instead.",
         "Status unavailable. Check again when connected; do not assume the payment failed.",
@@ -23,6 +25,7 @@
         "History unavailable. Reconnect or sign in again to refresh it.",
     }.ToDictionary(key => key, key => L[key].Value);
     var root = Url.LightningWalletRoot(Model.StoreId);
+    var brandMark = Url.Content("~/img/logo.svg") + "#small";
     var page = ViewData["WalletPage"] as string ?? "Home";
     var navigation = new[] { (Page: "Home", Path: "", Icon: "wallet-wallet", Label: "Home"),
         (Page: "Send", Path: "send", Icon: "payment-send", Label: "Pay"),
@@ -47,25 +50,43 @@
 <body class="ln-wallet-page">
 <a class="ln-wallet__skip" href="#wallet-content">@L["Skip to content"]</a>
 <div class="ln-wallet" data-wallet-root="@root" data-fiat-locale="@Model.FiatCulture.Name" data-messages="@System.Text.Json.JsonSerializer.Serialize(messages)">
-    <div class="ln-wallet__progress" aria-hidden="true"></div>
-    <p class="visually-hidden" data-wallet-navigation-status role="status"></p>
+    <p class="visually-hidden" data-wallet-navigation-status role="status" aria-atomic="true"></p>
     <header class="ln-wallet__header">
         <a class="ln-wallet__brand" href="@(Model.Enabled ? root : root + "settings")">
             <span class="ln-wallet__brand-icon" aria-hidden="true">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 46 84" focusable="false"><use href="@(Url.Content("~/img/logo.svg") + "#small")" /></svg>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 46 84" focusable="false"><use href="@brandMark" /></svg>
             </span>
             <span><strong>@L["Lightning Wallet"]</strong><small>@Model.StoreName</small></span>
         </a>
         <div class="ln-wallet__header-actions">
-            <a class="ln-wallet__icon-button" asp-controller="LightningWallet" asp-action="Settings" asp-route-storeId="@Model.StoreId" permission="@BTCPayServer.Client.Policies.CanModifyStoreSettings" aria-label="@L["Wallet settings"]" title="@L["Wallet settings"]" data-wallet-destination="@L["Settings"]" aria-current="@(page == "Settings" ? "page" : null)"><span aria-hidden="true"><vc:icon symbol="settings" /></span></a>
+            <a class="ln-wallet__icon-button" asp-controller="LightningWallet" asp-action="Settings" asp-route-storeId="@Model.StoreId" permission="@BTCPayServer.Client.Policies.CanModifyStoreSettings" aria-label="@L["Wallet settings"]" title="@L["Wallet settings"]" data-wallet-destination="@L["Settings"]" aria-current="@(page == "Settings" ? "page" : null)"><span class="ln-wallet__action-icon" aria-hidden="true"><vc:icon symbol="settings" /></span></a>
             <a class="ln-wallet__manager" asp-controller="LightningManager" asp-action="Overview" asp-route-storeId="@Model.StoreId" asp-route-cryptoCode="BTC">@L["Manager"] <span aria-hidden="true"><vc:icon symbol="caret-right" /></span></a>
         </div>
     </header>
+    @* Start just after insertion so browsers paint the B and play the first fold on a fresh SVG. *@
+    <template id="wallet-tab-feedback">
+        <svg class="ln-wallet__busy-logo" viewBox="0 0 48 84" focusable="false" width="0" height="0">
+            <use href="@brandMark" x="1" width="46" height="84" />
+            <g fill="none" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+                <polyline stroke="#51b13e" points="6,34 42,61 6,78">
+                    <animate attributeName="points" begin="60ms" dur="1.6s" repeatCount="indefinite"
+                             calcMode="spline" keySplines=".8 0 .2 1;.8 0 .2 1"
+                             values="6,34 42,61 6,78;4,47 44,37 7,78;6,34 42,61 6,78" />
+                </polyline>
+                <polyline stroke="#cedc21" points="6,78 6,6 42,23 6,50">
+                    <animate attributeName="points" begin="60ms" dur="1.6s" repeatCount="indefinite"
+                             calcMode="spline" keySplines=".8 0 .2 1;.8 0 .2 1"
+                             values="6,78 6,6 42,23 6,50;4,47 4,47 41,6 4,47;6,78 6,6 42,23 6,50" />
+                </polyline>
+            </g>
+        </svg>
+    </template>
     <nav class="ln-wallet__nav" aria-label="@L["Wallet"]">
         @foreach (var item in navigation)
         {
             <a href="@(Model.Enabled ? root + item.Path : null)" aria-disabled="@(!Model.Enabled ? "true" : null)" aria-current="@(page == item.Page ? "page" : null)" data-wallet-destination="@L[item.Label]">
-                <span aria-hidden="true"><vc:icon symbol="@item.Icon" /></span><span>@L[item.Label]</span>
+                <span class="ln-wallet__tab-icon" aria-hidden="true"><vc:icon symbol="@item.Icon" /></span>
+                <span>@L[item.Label]</span>
             </a>
         }
     </nav>

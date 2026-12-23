@@ -67,7 +67,14 @@
                     }
                     <span class="ln-wallet__fiat" data-fiat-input="maxFeeSats" hidden aria-live="polite"></span>
                 </div>
-                <button class="btn btn-primary w-100" type="submit">@L["Review payment"]<span aria-hidden="true"><vc:icon symbol="caret-right" /></span></button>
+                <button class="btn btn-primary w-100" type="submit">
+                    <span class="ln-wallet__idle">@L["Review payment"]<span aria-hidden="true"><vc:icon symbol="caret-right" /></span></span>
+                    <span data-wallet-busy hidden>@L["Checking invoice…"]</span>
+                </button>
+                <p class="ln-wallet__inline-error" data-wallet-recovery role="status" hidden>
+                    @L["Invoice review is incomplete. No payment was submitted."]
+                    <a asp-action="Send" asp-route-storeId="@Model.StoreId">@L["Pay"]</a>
+                </p>
             </form>
         }
     </section>

@@ -22,11 +22,123 @@ async function waitForHost() {
     throw new Error('BTCPay 2.5.1 regtest host did not serve the registration page.');
 }
 
+async function checkActionFeedback(page, walletHome) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(walletHome + 'history?direction=Incoming');
+    const clear = page.locator('.ln-wallet__history-filters a');
+    await clear.evaluate(link => link.dispatchEvent(Object.assign(new Event('click', { bubbles: true }), { button: 0 })));
+    await page.waitForFunction(() => document.querySelector('.ln-wallet__history-filters a[aria-busy=true]'));
+    assert.equal(await clear.evaluate(link => getComputedStyle(link).textDecorationLine), 'underline',
+        'a text button retains visible feedback without motion');
+
+    await page.goto(walletHome + 'receive');
+    const tab = page.locator('.ln-wallet__nav a[href$="/history"]');
+    const status = page.locator('[data-wallet-navigation-status]');
+    const button = page.locator('#wallet-content button[type="submit"]');
+    await button.tap();
+    assert.equal(await status.textContent(), '', 'invalid form stays idle');
+    await page.evaluate(() => document.addEventListener('click', event => event.preventDefault(), { once: true }));
+    await tab.tap();
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve)));
+    assert.equal(await status.textContent(), '', 'a later listener can cancel navigation');
+
+    // Use the rendered controls without leaving the page while checking intermediate states.
+    const label = tab.getByText('History');
+    const logo = tab.locator('.ln-wallet__busy-logo');
+    assert.equal(await logo.isVisible(), false);
+    const before = await label.boundingBox();
+    await tab.evaluate(link => link.dispatchEvent(Object.assign(new Event('click', { bubbles: true }), { button: 0 })));
+    await logo.waitFor();
+    assert.equal(await status.textContent(), 'Opening History…');
+    assert.equal(await status.evaluate(p => p.classList.contains('visually-hidden')), true);
+    assert.deepEqual(await label.boundingBox(), before, 'the tab label stays in place');
+    assert.equal(await tab.locator('.icon').isVisible(), false);
+    assert.equal(await logo.isVisible(), true);
+    assert.equal(await logo.locator('use').isVisible(), true, 'static B for reduced motion');
+    assert.equal(await logo.locator('g').isVisible(), false);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    assert.equal(await logo.locator('use').isVisible(), false);
+    assert.equal(await logo.locator('g').isVisible(), true);
+    // Seeking the SVG clock alone can hide a missed first cycle on a newly inserted SVG.
+    await page.waitForFunction(() => {
+        const stroke = document.querySelector('.ln-wallet__busy-logo polyline').animatedPoints;
+        return stroke[0].y > stroke[1].y;
+    }, null, { timeout: 1500 });
+    // Sample the SVG clock directly so test timing is independent of the browser's frame rate.
+    const shapes = await logo.evaluate(svg => {
+        svg.pauseAnimations();
+        const animation = svg.querySelector('animate');
+        const start = animation.getStartTime();
+        const duration = animation.getSimpleDuration();
+        return [start, start + duration / 2, start + duration].map(time => {
+            svg.setCurrentTime(time);
+            return Array.from(svg.querySelectorAll('polyline'), line =>
+                Array.from(line.animatedPoints, point => [Math.round(point.x), Math.round(point.y)]));
+        });
+    });
+    assert.equal(shapes[0].length, 2);
+    shapes[0].forEach((stroke, index) => assert.notDeepEqual(stroke, shapes[1][index], 'both strokes must fold'));
+    assert.deepEqual(shapes[0], shapes[2], 'the same strokes return to the B');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    // The previous request is aborted after the user has clicked the next tab.
+    const next = page.locator('.ln-wallet__nav a[href$="/send"]');
+    await next.evaluate(link => {
+        link.dispatchEvent(Object.assign(new Event('click', { bubbles: true }), { button: 0 }));
+        navigation.dispatchEvent(new Event('navigateerror'));
+    });
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve)));
+    assert.equal(await next.locator('.ln-wallet__busy-logo').isVisible(), true);
+    assert.equal(await logo.count(), 0);
+    assert.equal(await status.textContent(), 'Opening Pay…');
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    assert.equal(await next.locator('.icon').isVisible(), true);
+    assert.equal(await next.locator('.ln-wallet__busy-logo').count(), 0);
+    assert.equal(await status.textContent(), '');
+
+    await page.fill('#amountSats', '1000');
+    const submit = (times = 1) => button.evaluate((submitter, times) => Array.from({ length: times }, () =>
+        submitter.form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter }))), times);
+    const recovery = page.locator('[data-wallet-recovery]');
+    await page.evaluate(() => document.addEventListener('submit', event => event.preventDefault(), { once: true }));
+    assert.deepEqual(await submit(), [false]);
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve)));
+    assert.equal(await recovery.isVisible(), false, 'a prevented submit never reached the server');
+    assert.deepEqual(await submit(2), [true, false], 'duplicate POST is blocked even before the next paint');
+    await page.locator('[data-wallet-busy]').waitFor({ state: 'visible' });
+    assert.equal(await button.getAttribute('aria-busy'), 'true');
+    assert.equal(await page.locator('.ln-wallet__idle').isVisible(), false);
+    assert.equal(await status.textContent(), 'Creating invoice…');
+    await tab.evaluate(link => link.dispatchEvent(Object.assign(new Event('click', { bubbles: true }), { button: 0 })));
+    await logo.waitFor();
+    assert.deepEqual(await submit(), [false], 'switching to a tab cannot release the POST guard');
+    assert.equal(await recovery.isVisible(), true);
+    assert.equal(await recovery.locator('a').getAttribute('href'), new URL(walletHome + 'history').pathname);
+    await page.evaluate(() => navigation.dispatchEvent(new Event('navigateerror')));
+    assert.deepEqual(await submit(), [false], 'cancelling a navigation cannot undo a POST');
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    assert.deepEqual(await submit(), [false], 'restoring a page cannot undo a POST');
+
+    await page.addInitScript(() => Object.defineProperty(window, 'navigation', { value: undefined }));
+    await page.goto(walletHome + 'receive');
+    await page.clock.install();
+    assert.deepEqual(await submit(), [true]);
+    await page.locator('[data-wallet-busy]').waitFor({ state: 'visible' });
+    await page.clock.fastForward(31000);
+    assert.deepEqual(await submit(), [false], 'elapsed time cannot make an outstanding POST safe to repeat');
+    assert.equal(await button.getAttribute('aria-busy'), null);
+    assert.equal(await button.isDisabled(), true);
+    assert.equal(await page.locator('.ln-wallet__idle').isVisible(), true);
+    assert.equal(await status.textContent(), '');
+    assert.match(await recovery.innerText(), /Check the history before trying again/);
+    console.log('Wallet feedback: validation, tab switching, animation, cancellation, recovery and duplicate POST protection PASS');
+}
+
 (async () => {
     await waitForHost();
     const browser = await chromium.launch({ headless: true, timeout: 30_000 });
     try {
-        const page = await browser.newPage({ locale: 'en-US' });
+        const page = await browser.newPage({ locale: 'en-US', hasTouch: true });
         page.setDefaultTimeout(15_000);
         page.setDefaultNavigationTimeout(20_000);
         await page.route('**/*', route => new URL(route.request().url()).origin === host
@@ -117,6 +229,8 @@ async function waitForHost() {
         await page.reload();
         await page.getByRole('heading', { name: 'You are offline', exact: true }).waitFor();
         console.log('Wallet upgrade preserves unrelated caches and serves only current offline assets.');
+        await page.context().setOffline(false);
+        await checkActionFeedback(page, walletHome);
     } finally {
         await browser.close();
     }
