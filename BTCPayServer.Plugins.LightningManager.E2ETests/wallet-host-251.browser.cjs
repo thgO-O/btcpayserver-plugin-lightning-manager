@@ -62,6 +62,20 @@ async function waitForHost() {
         const overview = `${lightning}/manager/overview`;
         const wallet = `${lightning}/wallet`;
         const walletHome = `${wallet}/`;
+        const scope = new URL(walletHome).pathname;
+        const previous = 'ln-wallet-0.2.4-' + scope;
+        const legacy = 'ln-wallet-0.2.3-history-share-' + scope;
+        const otherWallet = 'ln-wallet-0.2.4-/other' + scope;
+        // Seed caches before registration. An unrelated cache can also hold the same URLs.
+        await page.evaluate(async ({ scope, previous, legacy, otherWallet }) => {
+            await caches.open(otherWallet);
+            await caches.open(legacy);
+            for (const name of [previous, 'other-app']) {
+                const cache = await caches.open(name);
+                await cache.put(scope + 'assets/wallet.js', new Response('/* stale script */'));
+                await cache.put(scope + 'offline', new Response('stale offline page'));
+            }
+        }, { scope, previous, legacy, otherWallet });
         await page.goto(overview);
         await page.getByRole('link', { name: 'Wallet Mode settings', exact: true }).click();
         await page.locator('#Enabled').check();
@@ -89,6 +103,20 @@ async function waitForHost() {
         await page.goto(`${wallet}?source=bookmark`);
         assert.equal(page.url(), `${walletHome}?source=bookmark`);
         console.log('Settings, Manager and old bookmarks open Wallet Mode within the app scope.');
+
+        await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
+        const names = await page.evaluate(() => caches.keys());
+        assert.ok(!names.includes(previous) && !names.includes(legacy), 'obsolete wallet caches removed');
+        assert.ok(names.includes(otherWallet) && names.includes('other-app'), 'other caches preserved');
+        const scriptUrl = walletHome + 'assets/wallet.js';
+        const script = await page.request.get(scriptUrl);
+        assert.ok(script.ok());
+        await page.context().setOffline(true);
+        const fallback = await page.evaluate(async url => (await fetch(url)).text(), scriptUrl);
+        assert.equal(fallback, await script.text(), 'offline script matches the installed plugin');
+        await page.reload();
+        await page.getByRole('heading', { name: 'You are offline', exact: true }).waitFor();
+        console.log('Wallet upgrade preserves unrelated caches and serves only current offline assets.');
     } finally {
         await browser.close();
     }

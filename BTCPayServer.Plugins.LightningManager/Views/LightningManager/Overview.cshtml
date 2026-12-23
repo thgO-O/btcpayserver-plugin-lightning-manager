@@ -29,35 +29,35 @@
 {
     <div class="border rounded p-3 mb-4 d-flex flex-wrap align-items-center gap-3">
         <span aria-hidden="true"><vc:icon symbol="wallet-wallet" /></span>
-        <div class="flex-grow-1"><h3 class="h6 mb-1">Wallet Mode</h3><p class="text-secondary small mb-0">A mobile interface for payments, receiving and wallet activity.</p></div>
-        <a href="@Url.LightningWalletRoot(Model.StoreId)" class="btn btn-primary">Open Wallet Mode</a>
-        <a asp-controller="LightningWallet" asp-action="Settings" asp-route-storeId="@Model.StoreId" class="btn btn-secondary" permission="@BTCPayServer.Client.Policies.CanModifyStoreSettings">Wallet Mode settings</a>
+        <div class="flex-grow-1"><h3 class="h6 mb-1">@L["Wallet Mode"]</h3><p class="text-secondary small mb-0">@L["A mobile interface for payments, receiving and wallet activity."]</p></div>
+        <a href="@Url.LightningWalletRoot(Model.StoreId)" class="btn btn-primary">@L["Open Wallet Mode"]</a>
+        <a asp-controller="LightningWallet" asp-action="Settings" asp-route-storeId="@Model.StoreId" class="btn btn-secondary" permission="@BTCPayServer.Client.Policies.CanModifyStoreSettings">@L["Wallet Mode settings"]</a>
     </div>
 }
 
 @if (!Model.IsConfigured)
 {
-    <div class="alert alert-warning">@Model.ConfigurationMessage</div>
+    <div class="alert alert-warning">@L[Model.ConfigurationMessage ?? "Lightning backend unavailable."]</div>
 }
 else
 {
     @foreach (var notice in Model.Notices)
     {
-        <div class="alert alert-info">@notice</div>
+        <div class="alert alert-info">@L[notice]</div>
     }
     @foreach (var warning in Model.Warnings)
     {
-        <div class="alert alert-warning" role="alert">@warning</div>
+        <div class="alert alert-warning" role="alert">@L[warning]</div>
     }
 
     <div class="mb-4">
-        <h3 class="h5">Capabilities</h3>
+        <h3 class="h5">@L["Capabilities"]</h3>
         <div class="d-flex flex-wrap gap-2">
             @foreach (var item in capabilityItems)
             {
                 <span class="badge @(item.Available ? "bg-success" : "bg-secondary")">
                     <span aria-hidden="true">@(item.Available ? "✓" : "×")</span>
-                    @item.Label<span class="visually-hidden"> @(item.Available ? "available" : "unavailable")</span>
+                    @L[item.Label]<span class="visually-hidden"> @(item.Available ? L["available"].Value : L["unavailable"].Value)</span>
                 </span>
             }
         </div>
@@ -70,11 +70,11 @@ else
                 <div class="card h-100">
                     <div class="card-body">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                            <h3 class="h5 mb-0">@card.Title</h3>
+                            <h3 class="h5 mb-0">@L[card.Title]</h3>
                             @if (card.IsOnchain && Model.Capabilities.CanGetDepositAddress)
                             {
                                 <form asp-controller="LightningManager" asp-action="GenerateDepositAddress" asp-route-storeId="@Model.StoreId" asp-route-cryptoCode="@Model.CryptoCode" method="post">
-                                    <button type="submit" class="btn btn-outline-secondary btn-sm">Add funds to node</button>
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm">@L["Add funds to node"]</button>
                                 </form>
                             }
                         </div>
@@ -83,24 +83,24 @@ else
                             <p class="text-muted small mb-3">
                                 @if (Model.Capabilities.CanGetDepositAddress)
                                 {
-                                    <span>Funds for opening channels and paying network fees. Separate from your store's Bitcoin wallet.</span>
+                                    <span>@L["Funds for opening channels and paying network fees. Separate from your store's Bitcoin wallet."]</span>
                                 }
                                 else
                                 {
-                                    <span>To add funds, use your Lightning wallet or provider's deposit tools.</span>
+                                    <span>@L["To add funds, use your Lightning wallet or provider's deposit tools."]</span>
                                 }
                             </p>
                         }
                         @if (card.Rows.Count == 0)
                         {
-                            <p class="text-muted mb-0">@card.EmptyMessage</p>
+                            <p class="text-muted mb-0">@L[card.EmptyMessage]</p>
                         }
                         else
                         {
                             <dl class="mb-0">
                                 @foreach (var row in card.Rows)
                                 {
-                                    <dt>@row.Label</dt>
+                                    <dt>@L[row.Label]</dt>
                                     <dd>@row.Value</dd>
                                 }
                             </dl>
@@ -115,7 +115,7 @@ else
     {
         <div class="card mt-4">
             <div class="card-body">
-                <h3 class="h5">Node URIs</h3>
+                <h3 class="h5">@L["Node URIs"]</h3>
                 <ul class="mb-0">
                     @foreach (var nodeUri in Model.NodeUris)
                     {

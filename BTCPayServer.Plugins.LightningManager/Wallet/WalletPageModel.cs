@@ -1,3 +1,4 @@
+using System.Globalization;
 using BTCPayServer.Plugins.LightningManager.ViewModels;
 
 namespace BTCPayServer.Plugins.LightningManager.Wallet;
@@ -8,7 +9,9 @@ public sealed class WalletPageModel
     public string? StoreName { get; set; }
     public bool Enabled { get; set; }
     public bool IsInternal { get; set; }
+    public bool SupportsFeePercent { get; set; }
     public bool HasPasskey { get; set; }
+    public CultureInfo FiatCulture { get; init; } = CultureInfo.InvariantCulture;
     public decimal? BalanceSats { get; set; }
     public string? BalanceError { get; set; }
     public List<WalletOperation> Operations { get; set; } = [];

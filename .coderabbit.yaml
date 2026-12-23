@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+  path_instructions:
+    - path: "BTCPayServer.Plugins.LightningManager/**/*.cs"
+      instructions: |
+        Check that store permissions and node selection isolate wallet operations.
+        Verify that payment amounts and fee limits match what the user confirmed.
+        Check that retries and reconciliation cannot send a payment twice.

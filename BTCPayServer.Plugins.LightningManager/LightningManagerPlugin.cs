@@ -17,6 +17,12 @@ public class LightningManagerPlugin : BaseBTCPayServerPlugin
 
     public override void Execute(IServiceCollection services)
     {
+        var assembly = typeof(LightningManagerPlugin).Assembly;
+        services.AddPluginTranslations(assembly);
+        using var catalog = assembly.GetManifestResourceStream($"{assembly.GetName().Name}.Translations.pt.json")!;
+        var messages = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(catalog)!;
+        services.AddDefaultTranslations(messages.Keys.ToArray());
+
         services.AddSingleton<LightningManagerResultStore>();
         services.AddSingleton<LightningManagerChannelConfirmationStore>();
         services.AddSingleton<LightningManagerPaymentConfirmationStore>();

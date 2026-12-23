@@ -74,16 +74,16 @@ public sealed class WalletService(
         }
     }
 
-    public SendPreviewViewModel Preview(WalletNode node, string? bolt11, string? amount, string? maxFee)
+    public SendPreviewViewModel Preview(WalletNode node, string? bolt11, string? amount, string? maxFee, string? feeUnit = null)
     {
         var invoice = bolt11?.Trim();
         if (invoice?.StartsWith("lightning:", StringComparison.OrdinalIgnoreCase) is true) invoice = invoice[10..];
-        if (!manager.TryCreateSendPreview(node.Context, invoice, amount, maxFee, out var preview, out var error))
+        if (!manager.TryCreateSendPreview(node.Context, invoice, amount, maxFee, out var preview, out var error, feeUnit))
             throw new WalletException(error ?? "Invalid Lightning invoice.");
         return preview!;
     }
 
-    public async Task<WalletOperation> ReceiveAsync(WalletNode node, string userId, long amountSats, string? description, CancellationToken token)
+    public async Task<WalletOperation> ReceiveAsync(WalletNode node, string userId, long amountSats, string? description, CancellationToken token, WalletFiatQuote? quote = null)
     {
         repository.RequireReady();
         if (amountSats <= 0 || amountSats > 2_100_000_000_000_000)
@@ -96,7 +96,7 @@ public sealed class WalletService(
         var parsed = BOLT11PaymentRequest.Parse(invoice.BOLT11, node.Context.Network!.NBitcoinNetwork);
         var operation = new WalletOperation
         {
-            StoreId = node.Context.StoreId, UserId = userId, NodeIdentity = node.Identity,
+            StoreId = node.Context.StoreId, UserId = userId, NodeIdentity = node.Identity, FiatQuote = quote,
             Direction = "Incoming", PaymentHash = parsed.PaymentHash!.ToString(), InvoiceId = invoice.Id,
             Bolt11 = invoice.BOLT11, Description = description, AmountMsat = checked(amountSats * 1000),
             ExpiresAt = parsed.ExpiryDate
@@ -105,10 +105,10 @@ public sealed class WalletService(
         return operation;
     }
 
-    public async Task<WalletOperation> PayAsync(WalletNode node, string userId, SendPreviewViewModel preview)
+    public async Task<WalletOperation> PayAsync(WalletNode node, string userId, SendPreviewViewModel preview, WalletFiatQuote? quote = null)
     {
         var validated = Preview(node, preview.Bolt11, preview.UserAmountSats?.ToString(CultureInfo.InvariantCulture),
-            preview.MaxFeeSats?.ToString(CultureInfo.InvariantCulture));
+            preview.FeeInput, preview.FeeUnit);
         repository.RequireReady();
         // Do not import a payment already made elsewhere or resubmit an in-flight hash.
         // This lookup is advisory; the durable claim and settlement lookup still cover races.
@@ -117,9 +117,10 @@ public sealed class WalletService(
             throw new WalletException("This payment is already recorded or known to the node. Check its status before retrying.");
         var operation = new WalletOperation
         {
-            StoreId = node.Context.StoreId, UserId = userId, NodeIdentity = node.Identity,
+            StoreId = node.Context.StoreId, UserId = userId, NodeIdentity = node.Identity, FiatQuote = quote,
             Direction = "Outgoing", PaymentHash = validated.PaymentHash, Bolt11 = validated.Bolt11,
             AmountMsat = validated.PaymentAmount.MilliSatoshi, MaxFeeSats = validated.MaxFeeSats,
+            MaxFeePercent = validated.MaxFeePercent,
             Description = validated.Description, State = "Submitting", ExpiresAt = validated.ExpiresAt
         };
         // The unique database insert is the durable claim, including across stores/processes.
@@ -133,7 +134,7 @@ public sealed class WalletService(
         {
             var result = await manager.SendAsync(node.Context, validated.Bolt11,
                 validated.UserAmountSats?.ToString(CultureInfo.InvariantCulture),
-                validated.MaxFeeSats?.ToString(CultureInfo.InvariantCulture), timeout.Token);
+                validated.FeeInput, timeout.Token, validated.FeeUnit);
             operation.State = result.Payment?.Status switch
             {
                 LightningPaymentStatus.Complete => "Settled",
@@ -147,7 +148,7 @@ public sealed class WalletService(
             {
                 try
                 {
-                    var payment = await node.Context.Client!.GetPayment(operation.PaymentHash, timeout.Token);
+                    var payment = await LookupPaymentAsync(node, operation.PaymentHash, timeout.Token);
                     if (payment?.Status == LightningPaymentStatus.Complete)
                     {
                         operation.SettledAmountMsat = payment.Amount?.MilliSatoshi;

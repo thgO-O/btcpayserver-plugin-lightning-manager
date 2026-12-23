@@ -3,7 +3,7 @@
 @inject BTCPayServer.Security.ContentSecurityPolicies Csp
 @{
     Layout = "_LayoutWizard";
-    ViewData.SetTitle($"Send {Model.CryptoCode} payment");
+    ViewData.SetTitle(L["Send {0} payment", Model.CryptoCode]);
 
     var currentStep = Model.HasPaymentResult ? 3 : Model.Preview is not null ? 2 : 1;
     var canScanInvoice = currentStep == 1 && Model.Capabilities.CanPayBolt11;
@@ -46,7 +46,7 @@
        asp-route-storeId="@Model.StoreId"
        asp-route-cryptoCode="@Model.CryptoCode"
        id="CancelWizard"
-       aria-label="Back to Lightning Manager overview"
+       aria-label="@L["Back to Lightning Manager overview"]"
        class="cancel">
         <vc:icon symbol="cross" />
     </a>
@@ -363,7 +363,7 @@
         const clearInvoice = document.getElementById('ClearInvoice')
 
         if (document.getElementById('ScanInvoice')) {
-            initCameraScanningApp('Scan a Lightning invoice', data => {
+            initCameraScanningApp(@Json.Serialize(L["Scan a Lightning invoice"].Value), data => {
                 if (typeof data === 'string') {
                     invoice.value = data.trim()
                     invoice.dispatchEvent(new Event('input', { bubbles: true }))
@@ -401,12 +401,12 @@
 <div id="SendPayment" class="card shadow-sm overflow-hidden">
     <header class="card-header d-flex align-items-center gap-3 py-3 px-4">
         <vc:icon symbol="lightning" css-class="lm-brand-icon" />
-        <h1 class="h4 mb-0">Send payment</h1>
+        <h1 class="h4 mb-0">@L["Send payment"]</h1>
         @if (Model.IsConfigured && !string.IsNullOrWhiteSpace(Model.BackendDisplayName))
         {
-            <span class="lm-backend ms-auto" title="Configured Lightning backend">
+            <span class="lm-backend ms-auto" title="@L["Configured Lightning backend"]">
                 <span class="lm-backend-dot" aria-hidden="true"></span>
-                <span class="lm-backend-label">@Model.BackendDisplayName · Configured</span>
+                <span class="lm-backend-label">@Model.BackendDisplayName · @L["Configured"]</span>
             </span>
         }
     </header>
@@ -414,21 +414,21 @@
     <div class="card-body p-4 p-sm-5">
         <partial name="LightningManager/_InternalNodeNotice" model="Model" />
 
-        <ol class="lm-steps" aria-label="Payment progress">
+        <ol class="lm-steps" aria-label="@L["Payment progress"]">
             <li class="lm-step @(currentStep == 1 ? "is-current" : "is-complete")"
                 aria-current="@(currentStep == 1 ? "step" : null)">
                 <span class="lm-step-marker">1</span>
-                <span>Invoice</span>
+                <span>@L["Invoice"]</span>
             </li>
             <li class="lm-step @(currentStep == 2 ? "is-current" : currentStep > 2 ? "is-complete" : null)"
                 aria-current="@(currentStep == 2 ? "step" : null)">
                 <span class="lm-step-marker">2</span>
-                <span>Review</span>
+                <span>@L["Review"]</span>
             </li>
             <li class="lm-step @(currentStep == 3 ? "is-current" : null)"
                 aria-current="@(currentStep == 3 ? "step" : null)">
                 <span class="lm-step-marker">3</span>
-                <span>Done</span>
+                <span>@L["Done"]</span>
             </li>
         </ol>
 
@@ -456,10 +456,10 @@
                         </span>
                     }
 
-                    <h2 id="PaymentResultTitle" class="h3 mb-2">@resultHeading</h2>
+                    <h2 id="PaymentResultTitle" class="h3 mb-2">@L[resultHeading]</h2>
                     @if (isSuccessfulPayment)
                     {
-                        <p class="text-secondary mb-0">The invoice was paid successfully.</p>
+                        <p class="text-secondary mb-0">@L["The invoice was paid successfully."]</p>
                     }
                 </div>
 
@@ -467,7 +467,7 @@
                 {
                     <div class="alert @(payment is null || payment.Status is LightningPaymentStatus.Pending or LightningPaymentStatus.Unknown ? "alert-warning" : "alert-danger")"
                          role="alert">
-                        @Model.Result.Message
+                        @L[Model.Result.Message]
                     </div>
                 }
 
@@ -484,7 +484,7 @@
                                 <div class="text-secondary mt-2">
                                     <span id="payment-base-amount">@payment.PaymentAmountDisplay</span>
                                     +
-                                    <span id="payment-fee">@payment.FeeAmountDisplay</span> routing fee
+                                    <span id="payment-fee">@payment.FeeAmountDisplay</span> @L["routing fee"]
                                 </div>
                             }
                         </div>
@@ -492,13 +492,13 @@
 
                     <dl class="lm-summary border rounded px-3 mb-3">
                         <div>
-                            <dt>Status</dt>
-                            <dd><span id="payment-status" class="badge @paymentStatusClass">@paymentStatus</span></dd>
+                            <dt>@L["Status"]</dt>
+                            <dd><span id="payment-status" class="badge @paymentStatusClass">@L[paymentStatus]</span></dd>
                         </div>
                         @if (!string.IsNullOrWhiteSpace(payment.Payee))
                         {
                             <div>
-                                <dt>To</dt>
+                                <dt>@L["To"]</dt>
                                 <dd>
                                     <vc:truncate-center text="@payment.Payee" padding="8" classes="truncate-center-id" />
                                 </dd>
@@ -507,7 +507,7 @@
                         @if (!string.IsNullOrWhiteSpace(payment.PaymentHash))
                         {
                             <div>
-                                <dt>Payment hash</dt>
+                                <dt>@L["Payment hash"]</dt>
                                 <dd>
                                     <vc:truncate-center text="@payment.PaymentHash" padding="8" classes="truncate-center-id" />
                                 </dd>
@@ -524,7 +524,7 @@
                                     data-bs-target="#TechnicalDetails"
                                     aria-expanded="false"
                                     aria-controls="TechnicalDetails">
-                                Show technical details
+                                @L["Show technical details"]
                                 <vc:icon symbol="caret-down" />
                             </button>
                         </div>
@@ -532,12 +532,12 @@
                             <dl class="mb-0">
                                 @if (!string.IsNullOrWhiteSpace(payment.PaymentHash))
                                 {
-                                    <dt>Payment hash</dt>
+                                    <dt>@L["Payment hash"]</dt>
                                     <dd id="payment-hash"><code class="text-break">@payment.PaymentHash</code></dd>
                                 }
                                 @if (!string.IsNullOrWhiteSpace(payment.Preimage))
                                 {
-                                    <dt>Preimage</dt>
+                                    <dt>@L["Preimage"]</dt>
                                     <dd id="payment-preimage" class="mb-0"><code class="text-break">@payment.Preimage</code></dd>
                                 }
                             </dl>
@@ -553,14 +553,14 @@
                            asp-route-storeId="@Model.StoreId"
                            asp-route-cryptoCode="@Model.CryptoCode"
                            class="btn btn-primary btn-lg">
-                            Pay another invoice
+                            @L["Pay another invoice"]
                         </a>
                         <a asp-controller="LightningManager"
                            asp-action="Overview"
                            asp-route-storeId="@Model.StoreId"
                            asp-route-cryptoCode="@Model.CryptoCode"
                            class="btn btn-link">
-                            Back to Lightning Manager
+                            @L["Back to Lightning Manager"]
                         </a>
                     }
                     else
@@ -570,7 +570,7 @@
                            asp-route-storeId="@Model.StoreId"
                            asp-route-cryptoCode="@Model.CryptoCode"
                            class="btn btn-primary btn-lg">
-                            Back to Lightning Manager
+                            @L["Back to Lightning Manager"]
                         </a>
                     }
                 </div>
@@ -580,24 +580,24 @@
         {
             <section aria-labelledby="PaymentReviewTitle">
                 <div class="text-center mb-4">
-                    <h2 id="PaymentReviewTitle" class="h3 mb-3">Review payment</h2>
+                    <h2 id="PaymentReviewTitle" class="h3 mb-3">@L["Review payment"]</h2>
                     <div id="payment-amount" class="lm-amount">@preview.AmountDisplay</div>
                     <div class="text-secondary mt-2">@preview.AmountBtcDisplay</div>
                 </div>
 
                 <dl class="lm-summary border rounded px-3 mb-4">
                     <div>
-                        <dt>To</dt>
+                        <dt>@L["To"]</dt>
                         <dd>
                             <vc:truncate-center text="@preview.Payee" padding="8" classes="truncate-center-id" />
                         </dd>
                     </div>
                     <div>
-                        <dt>Description</dt>
-                        <dd>@preview.Description</dd>
+                        <dt>@L["Description"]</dt>
+                        <dd>@(string.IsNullOrEmpty(preview.Description) ? L["No description"].Value : preview.Description)</dd>
                     </div>
                     <div>
-                        <dt>Expires in</dt>
+                        <dt>@L["Expires in"]</dt>
                         <dd>
                             <time datetime="@preview.ExpiresAt.ToString("O")"
                                   data-timeago-unixms="@preview.ExpiresAt.ToUnixTimeMilliseconds()">
@@ -606,8 +606,8 @@
                         </dd>
                     </div>
                     <div>
-                        <dt>Maximum fee</dt>
-                        <dd>@(preview.UsesBackendFeePolicy ? "Backend policy" : preview.MaxFeeDisplay)</dd>
+                        <dt>@L["Maximum fee"]</dt>
+                        <dd>@(preview.UsesBackendFeePolicy ? L["Backend policy"].Value : preview.MaxFeeDisplay)</dd>
                     </div>
                 </dl>
 
@@ -615,21 +615,21 @@
                     <vc:icon symbol="checkmark" />
                     <span>
                         @(preview.IsAmountless
-                            ? "You set the amount for this amountless invoice."
-                            : "The invoice amount is signed and cannot be changed.")
+                            ? L["You set the amount for this amountless invoice."].Value
+                            : L["The invoice amount is signed and cannot be changed."].Value)
                     </span>
                 </div>
 
                 @if (preview.UsesBackendFeePolicy)
                 {
                     <div class="alert alert-info">
-                        The routing fee is controlled by this Lightning backend.
+                        @L["The routing fee is controlled by this Lightning backend."]
                     </div>
                 }
 
                 <div class="lm-inline-notice text-secondary my-4">
                     <vc:icon symbol="warning" />
-                    <span>Lightning payments are final.</span>
+                    <span>@L["Lightning payments are final."]</span>
                 </div>
 
                 <form asp-controller="LightningManager"
@@ -643,16 +643,20 @@
                     <input type="hidden" name="confirmationToken" value="@Model.PaymentConfirmationToken" />
                     @if (!preview.UsesBackendFeePolicy)
                     {
-                        <input type="hidden" name="maxFeeSats" value="@preview.MaxFeeSats" />
+                        <input type="hidden" name="maxFeeSats" value="@preview.FeeInput" />
+                        @if (preview.FeeUnit is not null)
+                        {
+                            <input type="hidden" name="feeUnit" value="@preview.FeeUnit" />
+                        }
                     }
                     <div class="d-grid gap-3">
-                        <button type="submit" class="btn btn-primary btn-lg">Pay @preview.AmountDisplay</button>
+                        <button type="submit" class="btn btn-primary btn-lg">@L["Pay {0}", preview.AmountDisplay]</button>
                         <a asp-controller="LightningManager"
                            asp-action="Send"
                            asp-route-storeId="@Model.StoreId"
                            asp-route-cryptoCode="@Model.CryptoCode"
                            class="btn btn-secondary btn-lg">
-                            Start over
+                            @L["Start over"]
                         </a>
                     </div>
                 </form>
@@ -661,23 +665,23 @@
         else
         {
             <section aria-labelledby="InvoiceEntryTitle">
-                <h2 id="InvoiceEntryTitle" class="h3 mb-2">Enter a Lightning invoice</h2>
-                <p class="text-secondary mb-4">Review every detail before funds leave your node.</p>
+                <h2 id="InvoiceEntryTitle" class="h3 mb-2">@L["Enter a Lightning invoice"]</h2>
+                <p class="text-secondary mb-4">@L["Review every detail before funds leave your node."]</p>
 
                 @if (Model.Result is not null)
                 {
                     <div class="alert @(Model.Result.IsSuccess ? "alert-success" : "alert-danger")" role="alert">
-                        @Model.Result.Message
+                        @L[Model.Result.Message]
                     </div>
                 }
 
                 @if (!Model.IsConfigured)
                 {
-                    <div class="alert alert-warning">@Model.ConfigurationMessage</div>
+                    <div class="alert alert-warning">@L[Model.ConfigurationMessage ?? "Lightning backend unavailable."]</div>
                 }
                 else if (!Model.Capabilities.CanPayBolt11)
                 {
-                    <div class="alert alert-info">BOLT11 payments are not supported by this Lightning backend.</div>
+                    <div class="alert alert-info">@L["BOLT11 payments are not supported by this Lightning backend."]</div>
                 }
                 else
                 {
@@ -687,7 +691,7 @@
                           asp-route-cryptoCode="@Model.CryptoCode"
                           method="post">
                         <div class="form-group mb-0">
-                            <label class="form-label" for="bolt11">BOLT11 invoice</label>
+                            <label class="form-label" for="bolt11">@L["BOLT11 invoice"]</label>
                             <div class="lm-invoice">
                                 <textarea class="form-control font-monospace"
                                           id="bolt11"
@@ -700,19 +704,19 @@
                                     <button type="button" id="ScanInvoice" class="btn btn-link d-inline-flex align-items-center gap-2"
                                             data-bs-toggle="modal" data-bs-target="#scanInvoiceModal">
                                         <vc:icon symbol="scan-qr" />
-                                        Scan QR
+                                        @L["Scan QR"]
                                     </button>
                                     <button type="button" id="PasteInvoice" class="btn btn-link d-inline-flex align-items-center gap-2">
                                         <vc:icon symbol="actions-copy" />
-                                        Paste
+                                        @L["Paste"]
                                     </button>
                                     <button type="button" id="ClearInvoice" class="btn btn-link text-secondary d-inline-flex align-items-center gap-2">
                                         <vc:icon symbol="actions-trash" />
-                                        Clear
+                                        @L["Clear"]
                                     </button>
                                 </div>
                             </div>
-                            <div id="Bolt11Help" class="form-text">Paste the full invoice or scan its QR code.</div>
+                            <div id="Bolt11Help" class="form-text">@L["Paste the full invoice or scan its QR code."]</div>
                         </div>
 
                         @if (Model.Capabilities.CanPayAmountless || Model.Capabilities.CanSetMaxFee)
@@ -726,7 +730,7 @@
                                                 data-bs-target="#PaymentOptionsContent"
                                                 aria-expanded="true"
                                                 aria-controls="PaymentOptionsContent">
-                                            Payment options
+                                            @L["Payment options"]
                                         </button>
                                     </h3>
                                     <div id="PaymentOptionsContent"
@@ -736,7 +740,7 @@
                                             @if (Model.Capabilities.CanPayAmountless)
                                             {
                                                 <div class="form-group mb-3">
-                                                    <label class="form-label" for="amountSats">Amount for amountless invoice</label>
+                                                    <label class="form-label" for="amountSats">@L["Amount for amountless invoice"]</label>
                                                     <div class="input-group lm-fee-input">
                                                         <input class="form-control"
                                                                id="amountSats"
@@ -748,30 +752,40 @@
                                                                step="1" />
                                                         <span class="input-group-text">sats</span>
                                                     </div>
-                                                    <div class="form-text">Leave blank when the invoice already specifies an amount.</div>
+                                                    <div class="form-text">@L["Leave blank when the invoice already specifies an amount."]</div>
                                                 </div>
                                             }
                                             @if (Model.Capabilities.CanSetMaxFee)
                                             {
                                                 <div class="form-group mb-0">
-                                                    <label class="form-label" for="maxFeeSats">Maximum routing fee</label>
+                                                    <label class="form-label" for="maxFeeSats">@L["Maximum routing fee"]</label>
                                                     <div class="input-group lm-fee-input">
                                                         <input class="form-control"
                                                                id="maxFeeSats"
                                                                name="maxFeeSats"
                                                                value="@(Model.MaxFeeSats ?? LightningManagerDefaults.SendMaxFeeSats.ToString())"
                                                                type="number"
-                                                               inputmode="numeric"
-                                                               min="1"
-                                                               step="1" />
-                                                        <span class="input-group-text">sats</span>
+                                                               inputmode="@(Model.SupportsFeePercent ? "decimal" : "numeric")"
+                                                               min="@(Model.SupportsFeePercent ? "0.0001" : "1")"
+                                                               step="@(Model.SupportsFeePercent ? "0.0001" : "1")" />
+                                                        @if (Model.SupportsFeePercent)
+                                                        {
+                                                            <select class="form-select flex-grow-0 w-auto" name="feeUnit" aria-label="@L["Fee unit"]">
+                                                                <option value="sats">sats</option>
+                                                                <option value="percent" selected="@(Model.FeeUnit == "percent")">%</option>
+                                                            </select>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="input-group-text">sats</span>
+                                                        }
                                                     </div>
                                                 </div>
                                             }
                                             else
                                             {
                                                 <div class="alert alert-info mb-0">
-                                                    The routing fee is controlled by this Lightning backend.
+                                                    @L["The routing fee is controlled by this Lightning backend."]
                                                 </div>
                                             }
                                         </div>
@@ -782,19 +796,19 @@
                         else
                         {
                             <div class="form-text mt-3">
-                                Amount is read from the signed invoice. The routing fee is controlled by this backend.
+                                @L["Amount is read from the signed invoice. The routing fee is controlled by this backend."]
                             </div>
                         }
 
                         <div class="d-grid mt-5">
-                            <button type="submit" class="btn btn-primary btn-lg">Review payment</button>
+                            <button type="submit" class="btn btn-primary btn-lg">@L["Review payment"]</button>
                         </div>
                         <a asp-controller="LightningManager"
                            asp-action="Overview"
                            asp-route-storeId="@Model.StoreId"
                            asp-route-cryptoCode="@Model.CryptoCode"
                            class="btn btn-link w-100 mt-3">
-                            Cancel
+                            @L["Cancel"]
                         </a>
                     </form>
                 }

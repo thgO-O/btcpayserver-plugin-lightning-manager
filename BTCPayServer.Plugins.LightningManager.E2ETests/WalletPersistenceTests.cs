@@ -162,6 +162,7 @@ public class WalletPersistenceTests(ITestOutputHelper output) : UnitTestBase(out
         var token = TestContext.Current.CancellationToken;
         var peer = new LightningClientFactory(Network.RegTest).Create(Environment.GetEnvironmentVariable("TEST_CUSTOMERLIGHTNINGD") ?? "type=clightning;server=tcp://127.0.0.1:30992/");
         var network = new BTCPayNetwork { CryptoCode = "BTC", NBXplorerNetwork = new NBXplorerNetworkProvider(ChainName.Regtest).GetBTC() };
+        await AssertDelayedPaymentDetailsAsync(repository, peer, network, token);
         foreach (var privateHints in new[] { false, true })
         foreach (var state in new[] { "CANCELED", "SETTLED" })
         {
@@ -259,16 +260,80 @@ public class WalletPersistenceTests(ITestOutputHelper output) : UnitTestBase(out
         }
     }
 
+    private static async Task AssertDelayedPaymentDetailsAsync(WalletRepository repository, ILightningClient peer,
+        BTCPayNetwork network, CancellationToken token)
+    {
+        var invoice = await peer.CreateInvoice(LightMoney.Satoshis(500), "Delayed details", TimeSpan.FromHours(1), token);
+        var handler = new PaymentHandler
+        {
+            State = "FAILED", StallAfterSend = true,
+            Hash = BOLT11PaymentRequest.Parse(invoice.BOLT11, Network.RegTest).PaymentHash!.ToString()
+        };
+        using var http = new HttpClient(handler);
+        var node = new WalletNode(new StoreLightningManagerContext
+        {
+            StoreId = "delayed", CryptoCode = "BTC", BackendFingerprint = "test", BackendIdentityFingerprint = "test",
+            Network = network, BackendType = "lnd-rest", Capabilities = LightningCapabilities.Full,
+            Client = new LndClient(new LndSwaggerClient(new LndRestSettings(new Uri("https://lnd.example.test/")), http), Network.RegTest)
+        }, "regtest:delayed");
+        var manager = new LightningManagerService(NullLogger<LightningManagerService>.Instance, new LightningManagerOperationGuard());
+        var wallet = new WalletService(null!, manager, repository, null!, NullLogger<WalletService>.Instance, new TestLifetime(token));
+        var quote = new WalletFiatQuote { Currency = "BRL", Rate = 100_000, Divisibility = 2, QuotedAt = DateTimeOffset.FromUnixTimeSeconds(1700000000) };
+        var preview = wallet.Preview(node, invoice.BOLT11, null, "10");
+        WalletOperation sent;
+        try
+        {
+            sent = await wallet.PayAsync(node, "operator", preview, quote).WaitAsync(TimeSpan.FromSeconds(22), token);
+            await handler.StalledLookupCancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        }
+        finally
+        {
+            handler.ReleaseLookup.TrySetResult();
+        }
+        var row = await repository.GetAsync(sent.Id, sent.StoreId, node.Identity, token);
+        Assert.NotNull(row);
+        Assert.Equal("Settled", row.State);
+        Assert.Null(row.SettledAmountMsat);
+        Assert.True(row.RequiresReconciliation);
+        await wallet.ReconcileAsync(node, row, token);
+        var saved = await repository.GetAsync(sent.Id, sent.StoreId, node.Identity, token);
+        Assert.NotNull(saved);
+        Assert.Equal(quote, saved.FiatQuote);
+        Assert.Equal(500_000, saved.SettledAmountMsat);
+        Assert.Equal(1234, saved.FeeMsat);
+        Assert.Equal(1, handler.Sends);
+    }
+
+    private sealed class TestLifetime(CancellationToken token) : Microsoft.Extensions.Hosting.IHostApplicationLifetime
+    {
+        public CancellationToken ApplicationStopping => token;
+        public CancellationToken ApplicationStarted => CancellationToken.None;
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+        public void StopApplication() => throw new NotSupportedException();
+    }
+
     private sealed class PaymentHandler : HttpMessageHandler
     {
         public string State { get; set; } = "SUCCEEDED";
+        public string Hash { get; init; } = new string('a', 64);
+        public bool StallAfterSend { get; init; }
+        public TaskCompletionSource ReleaseLookup { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Sends { get; private set; }
         public bool StallNextLookup { get; set; }
         public TaskCompletionSource StalledLookupCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Assert.Contains("/v2/router/track/", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
-            if (StallNextLookup)
+            var send = request.Method == HttpMethod.Post;
+            if (send)
+            {
+                Assert.Equal("/v2/router/send", request.RequestUri!.AbsolutePath);
+                Sends++;
+                State = "SUCCEEDED";
+                StallNextLookup = StallAfterSend;
+            }
+            else Assert.Contains("/v2/router/track/", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+            if (!send && StallNextLookup)
             {
                 StallNextLookup = false;
                 try
@@ -278,13 +343,15 @@ public class WalletPersistenceTests(ITestOutputHelper output) : UnitTestBase(out
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
                     StalledLookupCancelled.TrySetResult();
+                    // A transport can observe cancellation but take arbitrarily long to unwind.
+                    if (StallAfterSend) await ReleaseLookup.Task;
                     throw;
                 }
             }
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(Newtonsoft.Json.JsonConvert.SerializeObject(new
-                { result = new { status = State, payment_hash = new string('a', 64), value_msat = "500000", fee_msat = "1234" } }) + "\n", Encoding.UTF8, "application/json")
+                { result = new { status = State, payment_hash = Hash, value_msat = "500000", fee_msat = "1234" } }) + "\n", Encoding.UTF8, "application/json")
             };
         }
     }

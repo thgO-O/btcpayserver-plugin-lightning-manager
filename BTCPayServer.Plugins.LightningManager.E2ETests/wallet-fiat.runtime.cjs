@@ -13,7 +13,7 @@ const element = dataset => ({
     set textContent(value) { this.textWrites++; this._textContent = value; },
     addEventListener(name, fn) { this.listeners[name] = fn; }
 });
-async function fixture(rateData, locale = 'en-US', deferRate = false, withBalance = true, withHistory = false) {
+async function fixture(rateData, locale = 'en-US', deferRate = false, withBalance = true) {
     const value = element({ fiatSats: '100000' });
     const zero = element({ fiatSats: '0' });
     const tiny = element({ fiatSats: '0.001' });
@@ -33,8 +33,7 @@ async function fixture(rateData, locale = 'en-US', deferRate = false, withBalanc
         hidden: false,
         getElementById: () => input,
         querySelector: selector => ({ '[data-wallet-root]': element({ walletRoot: '/wallet/' }), '[data-fiat-url]': note,
-            '[data-balance-url]': withBalance ? balance : null,
-            '.ln-wallet__operation, [data-history-url]': withHistory ? element({}) : null })[selector] || null,
+            '[data-balance-url]': withBalance ? balance : null })[selector] || null,
         querySelectorAll: selector => selector.includes('fiat') ? [value, zero, tiny, unknown, estimate] : []
     };
     const fetch = async (url, options) => {
@@ -107,15 +106,15 @@ const watchdog = setTimeout(() => {
     assert.equal(race.value.dataset.fiatSats, '');
     console.log('invalid initial rates and late quote after balance failure PASS');
     for (const withBalance of [true, false]) {
-        const f = await fixture({ available: true, currency: 'USD', divisibility: 2, rate: 60000 }, 'en-US', false, withBalance, withBalance);
-        assert.equal(f.note.textContent.includes('History'), withBalance);
+        const f = await fixture({ available: true, currency: 'USD', divisibility: 2, rate: 60000 }, 'en-US', false, withBalance);
+        assert.equal(f.note.textContent, 'Estimates at current USD quote. Payments in sats.');
         f.input.value = '100000'; f.input.listeners.input();
         const slots = [f.note, f.value, f.zero, f.tiny, f.unknown, f.estimate];
         const writes = slots.map(slot => [slot.textWrites, slot.hiddenWrites]);
         await f.tick({ balanceSats: 100000 });
         await f.tick();
         assert.deepEqual(slots.map(slot => [slot.textWrites, slot.hiddenWrites]), writes,
-            'unchanged quote/balance must not rewrite fiat text or visibility, including history note');
+            'unchanged quote/balance must not rewrite fiat text or visibility');
         f.rate({ available: true, currency: 'USD', divisibility: 2, rate: 80000 });
         await f.tick({ balanceSats: 200000 });
         assert.equal(f.estimate.textContent, '≈ USD 80.00');

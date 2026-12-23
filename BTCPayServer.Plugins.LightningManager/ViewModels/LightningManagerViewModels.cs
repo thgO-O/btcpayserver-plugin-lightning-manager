@@ -31,6 +31,7 @@ public abstract class LightningManagerPageViewModel
     public string? BackendDisplayName { get; init; }
     public LightningCapabilities Capabilities { get; init; } = LightningCapabilities.None;
     public bool IsInternalNode { get; init; }
+    public bool SupportsFeePercent { get; init; }
     public bool IsConfigured { get; init; }
     public string? ConfigurationMessage { get; init; }
 }
@@ -55,8 +56,17 @@ public class SendPreviewViewModel
     public string AmountBtcDisplay =>
         $"{PaymentAmount.ToUnit(LightMoneyUnit.BTC).ToString("0.00000000###", CultureInfo.InvariantCulture)} BTC";
     public long? MaxFeeSats { get; init; }
-    public string? MaxFeeDisplay { get; init; }
-    public bool UsesBackendFeePolicy => MaxFeeSats is null;
+    public string? MaxFeeDisplay => MaxFeePercent is null ? FixedFeeDisplay
+        : FormattableString.Invariant($"{FeeInput}% ({FeeLimitSats:0.###} sats)");
+    public string? FixedFeeDisplay { get; init; }
+    public decimal? MaxFeePercent { get; init; }
+    public string? FeeUnit => MaxFeePercent is null ? null : "percent";
+    public string? FeeInput => MaxFeePercent?.ToString("0.####", CultureInfo.InvariantCulture)
+        ?? MaxFeeSats?.ToString(CultureInfo.InvariantCulture);
+    public decimal? FeeLimitSats => MaxFeePercent is decimal percent
+        ? decimal.Truncate(PaymentAmount.MilliSatoshi * percent / 100m) / 1000m
+        : MaxFeeSats;
+    public bool UsesBackendFeePolicy => MaxFeeSats is null && MaxFeePercent is null;
     public string Description { get; init; } = string.Empty;
     public string PaymentHash { get; init; } = string.Empty;
     public string Payee { get; init; } = string.Empty;
@@ -80,6 +90,7 @@ public class SendViewModel : LightningManagerPageViewModel
     public string? Bolt11 { get; set; }
     public string? AmountSats { get; set; }
     public string? MaxFeeSats { get; set; }
+    public string? FeeUnit { get; set; }
     public SendPreviewViewModel? Preview { get; set; }
     public string? PaymentConfirmationToken { get; set; }
     public SendResultDetailsViewModel? Payment { get; set; }

@@ -3,6 +3,8 @@
     const wallet = document.querySelector('[data-wallet-root]');
     if (!wallet) return;
     const root = wallet.dataset.walletRoot;
+    const messages = JSON.parse(wallet.dataset.messages || '{}');
+    const t = key => messages[key] ?? key;
     const navigationStatus = document.querySelector('[data-wallet-navigation-status]');
     if (navigationStatus) {
         let pendingLink = null;
@@ -28,7 +30,7 @@
                 pendingLink = link;
                 pendingLink?.setAttribute('data-pending', '');
                 wallet.dataset.navigating = '';
-                setStatus(link?.dataset.walletDestination ? `Opening ${link.dataset.walletDestination}…` : 'Loading…');
+                setStatus(link?.dataset.walletDestination ? t('Opening {0}…').replace('{0}', link.dataset.walletDestination) : t('Loading…'));
             });
         }
         wallet.addEventListener('click', event => {
@@ -56,9 +58,11 @@
     let fiatRate = null;
     let fiatFormat = null;
     let fiatDigits = 0;
+    const feeUnit = document.querySelector('select[name="feeUnit"]');
     function renderFiat(element) {
         const input = element.dataset.fiatInput ? document.getElementById(element.dataset.fiatInput) : null;
-        const raw = input ? input.value : element.dataset.fiatSats;
+        const raw = input && element.dataset.fiatInput === 'maxFeeSats' && feeUnit?.value === 'percent'
+            ? '' : input ? input.value : element.dataset.fiatSats;
         const sats = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
         const value = sats / 100000000 * fiatRate;
         if (!fiatFormat || !Number.isFinite(sats) || sats < 0 || !Number.isFinite(value) || (input && !input.validity.valid)) {
@@ -77,6 +81,7 @@
     fiatElements.forEach(element => {
         if (element.dataset.fiatInput) document.getElementById(element.dataset.fiatInput)?.addEventListener('input', () => renderFiat(element));
     });
+    feeUnit?.addEventListener('change', () => fiatElements.forEach(renderFiat));
     const fiatNote = document.querySelector('[data-fiat-url]');
     let fiatRunning = false;
     async function refreshFiat() {
@@ -92,18 +97,16 @@
             if (data.available !== true || typeof data.rate !== 'number' || !Number.isFinite(data.rate) || data.rate <= 0 ||
                 !Number.isInteger(data.divisibility) || data.divisibility < 0 || data.divisibility > 20 ||
                 typeof data.currency !== 'string' || !/^[A-Z]{3}$/.test(data.currency)) throw new Error();
-            fiatFormat = new Intl.NumberFormat(navigator.language, { style: 'currency', currency: data.currency,
+            fiatFormat = new Intl.NumberFormat(wallet.dataset.fiatLocale || navigator.language, { style: 'currency', currency: data.currency,
                 currencyDisplay: 'code', minimumFractionDigits: data.divisibility, maximumFractionDigits: data.divisibility });
             fiatRate = data.rate;
             fiatDigits = data.divisibility;
-            let note = 'Estimates at current ' + data.currency + ' quote. Payments in sats.';
-            if (document.querySelector('.ln-wallet__operation, [data-history-url]'))
-                note += ' History uses current, not payment-time quotes.';
+            const note = t('Estimates at current {0} quote. Payments in sats.').replace('{0}', data.currency);
             if (fiatNote.textContent !== note) fiatNote.textContent = note;
         } catch {
             fiatRate = null;
             fiatFormat = null;
-            const note = 'Fiat estimates unavailable. Payments are in sats.';
+            const note = t('Fiat estimates unavailable. Payments are in sats.');
             if (fiatNote.textContent !== note) fiatNote.textContent = note;
         } finally {
             clearTimeout(timer);
@@ -127,9 +130,9 @@
     const toBase64 = data => btoa(String.fromCharCode(...new Uint8Array(data))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     async function post(url, form) {
         const response = await fetch(url, { method: 'POST', body: form, headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin' });
-        if (response.redirected || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Sign in again, then check the history before retrying.');
+        if (response.redirected || !response.headers.get('content-type')?.includes('application/json')) throw new Error(t('Sign in again, then check the history before retrying.'));
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error || 'Operation unavailable. Check the history before retrying.');
+        if (!response.ok) throw new Error(data.error || t('Operation unavailable. Check the history before retrying.'));
         return data;
     }
     const paymentForm = document.querySelector('.ln-wallet__confirm');
@@ -139,15 +142,15 @@
         button.addEventListener('click', async () => {
             button.disabled = true;
             button.setAttribute('aria-busy', 'true');
-            message.textContent = 'Confirm this payment with your passkey.';
+            message.textContent = t('Confirm this payment with your passkey.');
             try {
-                if (!window.isSecureContext || !navigator.credentials) throw new Error('A secure connection and passkey support are required.');
+                if (!window.isSecureContext || !navigator.credentials) throw new Error(t('A secure connection and passkey support are required.'));
                 const form = new FormData(paymentForm);
                 const publicKey = await post(paymentForm.dataset.challengeUrl, form);
                 publicKey.challenge = fromBase64(publicKey.challenge);
                 if (publicKey.allowCredentials) publicKey.allowCredentials = publicKey.allowCredentials.map(c => ({ ...c, id: fromBase64(c.id) }));
                 const credential = await navigator.credentials.get({ publicKey });
-                if (!credential) throw new Error('Passkey confirmation was cancelled. No payment was submitted.');
+                if (!credential) throw new Error(t('Passkey confirmation was cancelled. No payment was submitted.'));
                 form.set('assertion', JSON.stringify({
                     id: credential.id, rawId: toBase64(credential.rawId), type: credential.type,
                     response: {
@@ -156,11 +159,11 @@
                         userHandle: credential.response.userHandle ? toBase64(credential.response.userHandle) : null
                     }, extensions: credential.getClientExtensionResults()
                 }));
-                message.textContent = 'Payment submitted. Keep this screen open or check the history.';
+                message.textContent = t('Payment submitted. Keep this screen open or check the history.');
                 const result = await post(paymentForm.action, form);
                 window.location.assign(result.url);
             } catch (error) {
-                message.textContent = error.name === 'NotAllowedError' ? 'Passkey confirmation was cancelled. No payment was submitted.' : error.message;
+                message.textContent = error.name === 'NotAllowedError' ? t('Passkey confirmation was cancelled. No payment was submitted.') : error.message;
                 button.disabled = false;
                 button.removeAttribute('aria-busy');
             }
@@ -168,7 +171,7 @@
     }
     const scan = document.querySelector('.ln-wallet__scan');
     if (scan && typeof initCameraScanningApp === 'function') {
-        initCameraScanningApp('Scan a Lightning invoice', value => {
+        initCameraScanningApp(t('Scan a Lightning invoice'), value => {
             document.querySelector('[name=bolt11]').value = value.trim().replace(/^lightning:/i, '');
         }, 'wallet-scan-modal', true);
         scan.addEventListener('click', () => bootstrap.Modal.getOrCreateInstance(document.getElementById('wallet-scan-modal')).show());
@@ -186,7 +189,7 @@
                 message.textContent = '';
                 try { await navigator.share(data); }
                 catch (error) {
-                    if (error.name !== 'AbortError') message.textContent = 'Sharing unavailable. Use Copy invoice instead.';
+                    if (error.name !== 'AbortError') message.textContent = t('Sharing unavailable. Use Copy invoice instead.');
                 } finally { shareInvoice.disabled = false; }
             });
         }
@@ -202,7 +205,7 @@
                 if (!response.ok || response.redirected) throw new Error();
                 const data = await response.json();
                 const settled = data.state === 'Settled' && status.dataset.state !== data.state;
-                status.textContent = data.state;
+                status.textContent = data.stateLabel || data.state;
                 status.dataset.state = data.state;
                 const failure = document.querySelector('[data-payment-failure]');
                 if (failure) {
@@ -212,7 +215,7 @@
                 if (data.final || settled) { clearInterval(timer); location.reload(); }
                 document.querySelector('.ln-wallet__status-error').textContent = '';
             } catch {
-                document.querySelector('.ln-wallet__status-error').textContent = 'Status unavailable. Check again when connected; do not assume the payment failed.';
+                document.querySelector('.ln-wallet__status-error').textContent = t('Status unavailable. Check again when connected; do not assume the payment failed.');
             } finally { running = false; }
         }, 3000);
     }
@@ -248,9 +251,9 @@
                     const fiat = balance.querySelector('[data-fiat-sats]');
                     if (fiat) { fiat.dataset.fiatSats = ''; renderFiat(fiat); }
                     const error = balance.querySelector('[data-balance-error]');
-                    error.textContent = 'Balance unavailable. Reconnect or sign in again to refresh it.';
+                    error.textContent = t('Balance unavailable. Reconnect or sign in again to refresh it.');
                     error.hidden = false;
-                } else document.querySelector('[data-history-error]').textContent = 'History unavailable. Reconnect or sign in again to refresh it.';
+                } else document.querySelector('[data-history-error]').textContent = t('History unavailable. Reconnect or sign in again to refresh it.');
             } finally { await fiatRefresh; running = false; }
         }, 30000);
     } else if (fiatNote && fiatElements.length) setInterval(refreshFiat, 30000);

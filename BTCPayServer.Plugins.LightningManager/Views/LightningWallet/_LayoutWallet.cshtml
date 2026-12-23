@@ -4,16 +4,34 @@
 @{
     Layout = null;
     Csp.Add("worker-src", "'self'");
+    var messages = new[]
+    {
+        "Loading…",
+        "Opening {0}…",
+        "Estimates at current {0} quote. Payments in sats.",
+        "Fiat estimates unavailable. Payments are in sats.",
+        "Sign in again, then check the history before retrying.",
+        "Operation unavailable. Check the history before retrying.",
+        "Confirm this payment with your passkey.",
+        "A secure connection and passkey support are required.",
+        "Passkey confirmation was cancelled. No payment was submitted.",
+        "Payment submitted. Keep this screen open or check the history.",
+        "Scan a Lightning invoice",
+        "Sharing unavailable. Use Copy invoice instead.",
+        "Status unavailable. Check again when connected; do not assume the payment failed.",
+        "Balance unavailable. Reconnect or sign in again to refresh it.",
+        "History unavailable. Reconnect or sign in again to refresh it.",
+    }.ToDictionary(key => key, key => L[key].Value);
     var root = Url.LightningWalletRoot(Model.StoreId);
     var page = ViewData["WalletPage"] as string ?? "Home";
     var navigation = new[] { (Page: "Home", Path: "", Icon: "wallet-wallet", Label: "Home"),
         (Page: "Send", Path: "send", Icon: "payment-send", Label: "Pay"),
         (Page: "Receive", Path: "receive", Icon: "payment-receive", Label: "Receive"),
         (Page: "History", Path: "history", Icon: "nav-transactions", Label: "History") };
-    ViewData.SetTitle("Lightning Wallet");
+    ViewData.SetTitle(L["Lightning Wallet"]);
 }
 <!doctype html>
-<html lang="en">
+<html use-translations>
 <head>
     <partial name="LayoutHead" />
     <meta name="theme-color" content="#141820" />
@@ -27,8 +45,8 @@
     @await RenderSectionAsync("PageHeadContent", false)
 </head>
 <body class="ln-wallet-page">
-<a class="ln-wallet__skip" href="#wallet-content">Skip to content</a>
-<div class="ln-wallet" data-wallet-root="@root">
+<a class="ln-wallet__skip" href="#wallet-content">@L["Skip to content"]</a>
+<div class="ln-wallet" data-wallet-root="@root" data-fiat-locale="@Model.FiatCulture.Name" data-messages="@System.Text.Json.JsonSerializer.Serialize(messages)">
     <div class="ln-wallet__progress" aria-hidden="true"></div>
     <p class="visually-hidden" data-wallet-navigation-status role="status"></p>
     <header class="ln-wallet__header">
@@ -36,36 +54,36 @@
             <span class="ln-wallet__brand-icon" aria-hidden="true">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 46 84" focusable="false"><use href="@(Url.Content("~/img/logo.svg") + "#small")" /></svg>
             </span>
-            <span><strong>Lightning Wallet</strong><small>@Model.StoreName</small></span>
+            <span><strong>@L["Lightning Wallet"]</strong><small>@Model.StoreName</small></span>
         </a>
         <div class="ln-wallet__header-actions">
-            <a class="ln-wallet__icon-button" asp-controller="LightningWallet" asp-action="Settings" asp-route-storeId="@Model.StoreId" permission="@BTCPayServer.Client.Policies.CanModifyStoreSettings" aria-label="Wallet settings" title="Wallet settings" data-wallet-destination="Settings" aria-current="@(page == "Settings" ? "page" : null)"><span aria-hidden="true"><vc:icon symbol="settings" /></span></a>
-            <a class="ln-wallet__manager" asp-controller="LightningManager" asp-action="Overview" asp-route-storeId="@Model.StoreId" asp-route-cryptoCode="BTC">Manager <span aria-hidden="true"><vc:icon symbol="caret-right" /></span></a>
+            <a class="ln-wallet__icon-button" asp-controller="LightningWallet" asp-action="Settings" asp-route-storeId="@Model.StoreId" permission="@BTCPayServer.Client.Policies.CanModifyStoreSettings" aria-label="@L["Wallet settings"]" title="@L["Wallet settings"]" data-wallet-destination="@L["Settings"]" aria-current="@(page == "Settings" ? "page" : null)"><span aria-hidden="true"><vc:icon symbol="settings" /></span></a>
+            <a class="ln-wallet__manager" asp-controller="LightningManager" asp-action="Overview" asp-route-storeId="@Model.StoreId" asp-route-cryptoCode="BTC">@L["Manager"] <span aria-hidden="true"><vc:icon symbol="caret-right" /></span></a>
         </div>
     </header>
-    <nav class="ln-wallet__nav" aria-label="Wallet">
+    <nav class="ln-wallet__nav" aria-label="@L["Wallet"]">
         @foreach (var item in navigation)
         {
-            <a href="@(Model.Enabled ? root + item.Path : null)" aria-disabled="@(!Model.Enabled ? "true" : null)" aria-current="@(page == item.Page ? "page" : null)" data-wallet-destination="@item.Label">
-                <span aria-hidden="true"><vc:icon symbol="@item.Icon" /></span><span>@item.Label</span>
+            <a href="@(Model.Enabled ? root + item.Path : null)" aria-disabled="@(!Model.Enabled ? "true" : null)" aria-current="@(page == item.Page ? "page" : null)" data-wallet-destination="@L[item.Label]">
+                <span aria-hidden="true"><vc:icon symbol="@item.Icon" /></span><span>@L[item.Label]</span>
             </a>
         }
     </nav>
     <main id="wallet-content" class="ln-wallet__content" tabindex="-1">@RenderBody()
         @if (Model.Enabled)
         {
-            <p class="ln-wallet__fiat-note" data-fiat-note data-fiat-url="@(root + "fiat-rate")" role="status">Loading fiat estimates… Payments are in sats.</p>
+            <p class="ln-wallet__fiat-note" data-fiat-note data-fiat-url="@(root + "fiat-rate")" role="status">@L["Loading fiat estimates… Payments are in sats."]</p>
         }
     </main>
     <footer class="ln-wallet__footer">
         <details class="ln-wallet__install">
-            <summary><span aria-hidden="true"><vc:icon symbol="actions-download" /></span>Add to your phone</summary>
+            <summary><span aria-hidden="true"><vc:icon symbol="actions-download" /></span>@L["Add to your phone"]</summary>
             <div class="ln-wallet__install-content">
-                <p>Choose <strong>Install app</strong> or <strong>Add to Home Screen</strong> in your browser. On iPhone, use Safari's Share menu.</p>
-                <p>Use your BTCPay account to sign in. Manage your passkeys and sign out in <a asp-controller="UIManage" asp-action="Index">account settings</a>.</p>
+                <p>@L["Choose"] <strong>@L["Install app"]</strong> @L["or"] <strong>@L["Add to Home Screen"]</strong> @L["in your browser. On iPhone, use Safari's Share menu."]</p>
+                <p>@L["Use your BTCPay account to sign in. Manage your passkeys and sign out in"] <a asp-controller="UIManage" asp-action="Index">@L["account settings"]</a>.</p>
             </div>
         </details>
-        <span class="ln-wallet__powered">Powered by BTCPay Server</span>
+        <span class="ln-wallet__powered">@L["Powered by BTCPay Server"]</span>
     </footer>
 </div>
 <partial name="LayoutFoot" />

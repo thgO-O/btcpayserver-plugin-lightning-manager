@@ -121,7 +121,24 @@ submitted amount override is ignored. For amountless invoices on supported
 backends, enter a positive whole number of satoshis before previewing the
 payment. Backends without amountless support accept fixed-amount invoices only.
 
-## Wallet Mode (0.2.0)
+On Core Lightning, both **Pay** screens accept a maximum routing fee in sats
+or as a percentage of the payment amount. The default stays at 10 sats. To
+choose a percentage, select **%** and enter a value above zero up to 100, with
+at most four decimal places. Review shows both the percentage and the exact
+cap, rounded down to the nearest millisatoshi. For example, 1% of 200 sats
+caps the fee at 2 sats. A very small cap can round down to zero, which only
+allows fee-free routes. Changing the unit or amount requires a new review.
+
+## Language
+
+Lightning Manager and Wallet Mode follow the signed-in operator's BTCPay
+language. Version 0.3.0 includes Portuguese translations for both interfaces.
+Select a Portuguese dictionary in your account settings. If none is available,
+a server administrator can add a dictionary with the language code `pt-BR`
+under **Server Settings → Translations**. Missing translations use the English
+source text. The public offline fallback has no access to account settings.
+
+## Wallet Mode
 
 Wallet Mode is an optional mobile PWA for LND and Core Lightning, including
 internal nodes for Server Admins with store Lightning access. Open **Overview →
@@ -143,12 +160,18 @@ support, **Share invoice**. Sharing sends only the BOLT11 invoice text to the
 destination you choose; it does not include the authenticated wallet page URL.
 
 Amounts stay in sats, with secondary fiat estimates in the store's default fiat
-currency using its rate rules. Each page loads a quote asynchronously and refreshes
-it once per 30-second cycle while visible, sharing the balance/history timer when
-present. Typing and rendering amounts do not request additional quotes. Missing,
-invalid or timed-out fresh quotes clear estimates without blocking payments. History uses the
-current quote, not the quote at payment time. A failed balance refresh clears
-its fiat estimate until a valid balance is available again.
+currency using its rate rules. Balance and payment forms refresh the live quote
+once per 30-second cycle while visible. Typing does not fetch additional quotes.
+A missing quote or failed balance refresh clears the affected live estimate.
+
+Starting in 0.3.0, the wallet requests a server-side quote when submitting a
+payment or creating a receiving invoice. The lookup has a three-second deadline.
+If no quote is available, the operation can continue without one. Receipts show
+the currency, rate and time when the wallet obtained the quote. This time may
+differ from settlement time. History and receipts apply that saved rate to the
+actual settled amount once known. Older operations without a quote stay without
+a fiat estimate, even if the store changes currency or the live rate recovers.
+The wallet migration adds nullable columns and leaves existing records intact.
 
 Run `node BTCPayServer.Plugins.LightningManager.E2ETests/wallet-fiat.runtime.cjs`
 for browser-independent checks of the shipped JavaScript with Node VM and DOM
@@ -205,6 +228,10 @@ Receiving invoices likewise retain the requested amount separately from the
 amount actually received. Details and history show the received amount, including
 payments above the invoice amount; older settled invoices are backfilled from
 the node without creating another invoice.
+
+After the node confirms a payment, the wallet allows up to ten seconds for
+the amount and fee lookup. If it stalls, the wallet records the confirmed
+payment and retrieves missing details later without sending another payment.
 
 Wallet operations are persisted in plugin-owned PostgreSQL tables. A payment is
 durably claimed before contacting the backend, including across stores connected

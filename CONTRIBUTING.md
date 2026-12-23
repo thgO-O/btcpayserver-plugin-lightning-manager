@@ -160,6 +160,10 @@ and confirmed settlement taking precedence over an older failure without
 allowing stale updates to downgrade settlement or erase its fee. It also checks
 recovery from older failures, abandoned submissions, native LND invoice
 cancellation, lookup unavailability and serialized private route-hint flags.
+The wallet tests also exercise percentage caps on Core Lightning, a saved quote
+after a store currency change, and account-level Portuguese translations.
+The database case stalls a post-payment lookup, checks cancellation, reloads the
+settlement and reconciles the missing details while counting payment attempts.
 The deterministic tests read the actual store configuration blob and check
 LND OPEN/ACCEPTED/SETTLED/CANCELED states independently of wall-clock expiry.
 Browser hosts
@@ -175,7 +179,7 @@ to avoid calls to the external FIDO MDS. Signature, origin, challenge, user owne
 and user verification still run through BTCPay's real Fido2 verifier. This fixture
 is never included in the plugin artifact.
 
-Before releasing 0.2.4, manually check the exact installed artifact on Android
+Before releasing 0.3.0, manually check the exact installed artifact on Android
 and iPhone: installation from the browser, standalone launch and return after
 login, camera permission denied/granted, scan/cancel, passkey enrollment and
 payment confirmation, logout, and offline behavior. Confirm no authenticated

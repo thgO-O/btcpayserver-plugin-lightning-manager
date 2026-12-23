@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Localization;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using BTCPayServer.Lightning;
@@ -36,12 +37,15 @@ public sealed class LightningManagerService
     private readonly ILogger<LightningManagerService> _logger;
     private readonly LightningManagerOperationGuard _operationGuard;
     private readonly TimeSpan _channelOpenTimeout;
+    private readonly IStringLocalizer? _text;
 
     public LightningManagerService(
         ILogger<LightningManagerService> logger,
-        LightningManagerOperationGuard operationGuard)
+        LightningManagerOperationGuard operationGuard,
+        IStringLocalizer? text = null)
         : this(logger, operationGuard, DefaultChannelOpenTimeout)
     {
+        _text = text;
     }
 
     internal LightningManagerService(
@@ -281,7 +285,8 @@ public sealed class LightningManagerService
         string? amountSats,
         string? maxFeeSats,
         out SendPreviewViewModel? preview,
-        out string? error)
+        out string? error,
+        string? feeUnit = null)
     {
         preview = null;
         error = null;
@@ -339,7 +344,18 @@ public sealed class LightningManagerService
         }
 
         long? maxFee = null;
-        if (context.Capabilities.CanSetMaxFee)
+        decimal? percent = null;
+        if (feeUnit is not (null or "sats"))
+        {
+            if (feeUnit != "percent" || context.BackendType != LightningBackendTypes.CLightning ||
+                !context.Capabilities.CanSetMaxFee || !TryParseFeePercent(maxFeeSats, out var parsedPercent))
+            {
+                error = "Enter a Core Lightning fee above 0% and at most 100%, with up to four decimal places.";
+                return false;
+            }
+            percent = parsedPercent;
+        }
+        else if (context.Capabilities.CanSetMaxFee)
         {
             if (!TryParseMaxFeeSats(maxFeeSats, out var parsedMaxFee))
             {
@@ -380,8 +396,9 @@ public sealed class LightningManagerService
             UserAmountSats = userAmountSats,
             AmountDisplay = FormatLightMoney(paymentAmount),
             MaxFeeSats = maxFee,
-            MaxFeeDisplay = maxFee is long fee ? FormatMoney(Money.Satoshis(fee)) : null,
-            Description = paymentRequest.ShortDescription ?? "No description",
+            MaxFeePercent = percent,
+            FixedFeeDisplay = maxFee is long fee ? FormatMoney(Money.Satoshis(fee)) : null,
+            Description = paymentRequest.ShortDescription ?? string.Empty,
             PaymentHash = paymentRequest.PaymentHash.ToString(),
             Payee = payee.ToString(),
             ExpiresAt = paymentRequest.ExpiryDate
@@ -394,10 +411,11 @@ public sealed class LightningManagerService
         string bolt11,
         string? amountSats,
         string? maxFeeSats,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? feeUnit = null)
     {
         var stopwatch = Stopwatch.StartNew();
-        if (!TryCreateSendPreview(context, bolt11, amountSats, maxFeeSats, out var preview, out var validationError))
+        if (!TryCreateSendPreview(context, bolt11, amountSats, maxFeeSats, out var preview, out var validationError, feeUnit))
         {
             return CompleteSend(context, stopwatch, "invalid", new SendExecutionResult
             {
@@ -427,7 +445,12 @@ public sealed class LightningManagerService
                 payParams.Amount = preview.PaymentAmount;
             }
 
-            if (preview.MaxFeeSats is long maxFee)
+            if (preview.MaxFeePercent is decimal percent)
+            {
+                // CLN xpay truncates amount_msat * percent / 100. A flat limit would override it.
+                payParams.MaxFeePercent = (double)percent;
+            }
+            else if (preview.MaxFeeSats is long maxFee)
             {
                 payParams.MaxFeeFlat = Money.Satoshis(maxFee);
                 if (context.BackendType == LightningBackendTypes.Eclair)
@@ -912,7 +935,10 @@ public sealed class LightningManagerService
         }
     }
 
-    private static ActionResultViewModel? GetLndFundingRejection(SwaggerException exception, OpenChannelRequest request)
+    private string FormatMessage(FormattableString message) =>
+        _text?[message.Format, message.GetArguments()!].Value ?? FormattableString.Invariant(message);
+
+    private ActionResultViewModel? GetLndFundingRejection(SwaggerException exception, OpenChannelRequest request)
     {
         if (string.IsNullOrWhiteSpace(exception.Response))
             return null;
@@ -956,11 +982,11 @@ public sealed class LightningManagerService
             return null;
         }
 
-        return Failure(FormattableString.Invariant(
+        return Failure(FormatMessage(
             $"The peer rejected the channel. The usable capacity would be {capacity:N0} sats, below the peer's minimum of {minimum:N0} sats. Increase the channel amount and try again."));
     }
 
-    private static bool TryBuildOpenChannelRequest(
+    private bool TryBuildOpenChannelRequest(
         StoreLightningManagerContext context,
         string? nodeUri,
         string? channelAmountSats,
@@ -997,13 +1023,13 @@ public sealed class LightningManagerService
 
         if (IsLndBackend(context) && channelAmount.Satoshi < MinimumLndChannelAmountSats)
         {
-            error = $"Channel amount must be at least {MinimumLndChannelAmountSats} sats for LND backends.";
+            error = FormatMessage($"Channel amount must be at least {MinimumLndChannelAmountSats} sats for LND backends.");
             return false;
         }
 
         if (!TryParseFeeRate(feeRateSatsPerByte, out var feeRate))
         {
-            error = $"Fee rate must be a whole number between 1 and {int.MaxValue} sat/vB.";
+            error = FormatMessage($"Fee rate must be a whole number between 1 and {int.MaxValue} sat/vB.");
             return false;
         }
 
@@ -1014,6 +1040,16 @@ public sealed class LightningManagerService
             FeeRate = feeRate
         };
         return true;
+    }
+
+    private static bool TryParseFeePercent(string? input, out decimal percent)
+    {
+        percent = 0;
+        if (string.IsNullOrEmpty(input) || input.Length > 8 ||
+            input.Any(c => !char.IsAsciiDigit(c) && c != '.'))
+            return false;
+        return decimal.TryParse(input, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out percent)
+            && percent is > 0 and <= 100 && percent.Scale <= 4;
     }
 
     private static bool TryParseMaxFeeSats(string? maxFeeSats, out long sats)

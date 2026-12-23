@@ -6,54 +6,55 @@
     var query = Model.HistoryQuery;
     var historyPage = Model.HistoryPage!;
 }
-<div class="ln-wallet__page-heading"><h1>History</h1></div>
+<div class="ln-wallet__page-heading"><h1>@L["History"]</h1></div>
+<p class="ln-wallet__help">@L["Fiat estimates use the quote saved when each operation was created."]</p>
 <form method="get" asp-controller="LightningWallet" asp-action="History" asp-route-storeId="@Model.StoreId" class="ln-wallet__history-filters">
     <div>
-        <label for="direction" class="form-label">Type</label>
+        <label for="direction" class="form-label">@L["Type"]</label>
         <select id="direction" name="direction" class="form-select">
-            <option value="">All operations</option>
-            <option value="Incoming" selected="@(query.Direction == "Incoming")">Incoming</option>
-            <option value="Outgoing" selected="@(query.Direction == "Outgoing")">Outgoing</option>
+            <option value="">@L["All operations"]</option>
+            <option value="Incoming" selected="@(query.Direction == "Incoming")">@L["Incoming"]</option>
+            <option value="Outgoing" selected="@(query.Direction == "Outgoing")">@L["Outgoing"]</option>
         </select>
     </div>
     <div>
-        <label for="state" class="form-label">Status</label>
+        <label for="state" class="form-label">@L["Status"]</label>
         <select id="state" name="state" class="form-select">
-            <option value="">All statuses</option>
+            <option value="">@L["All statuses"]</option>
             @foreach (var state in new[] { "Settled", "Pending", "Submitting", "Unknown", "Failed", "Expired" })
             {
-                <option value="@state" selected="@(query.State == state)">@state</option>
+                <option value="@state" selected="@(query.State == state)">@L[state]</option>
             }
         </select>
     </div>
-    <button type="submit" class="btn btn-secondary">Apply filters</button>
-    <a asp-action="History" asp-route-storeId="@Model.StoreId" class="btn btn-link">Clear</a>
+    <button type="submit" class="btn btn-secondary">@L["Apply filters"]</button>
+    <a asp-action="History" asp-route-storeId="@Model.StoreId" class="btn btn-link">@L["Clear"]</a>
 </form>
-<section class="ln-wallet__card ln-wallet__history" aria-label="Wallet operations"
+<section class="ln-wallet__card ln-wallet__history" aria-label="@L["Wallet operations"]"
          data-history-url="@Url.Action("HistoryData", "LightningWallet", new { storeId = Model.StoreId, direction = query.Direction, state = query.State, before = query.Before?.ToString(), after = query.After?.ToString() })"
          data-history-snapshot="@historyPage.Snapshot">
     @if (Model.Operations.Count == 0)
     {
-        <div class="ln-wallet__empty"><h3>No matching operations</h3><p>Try different filters or return to the latest operations.</p></div>
+        <div class="ln-wallet__empty"><h3>@L["No matching operations"]</h3><p>@L["Try different filters or return to the latest operations."]</p></div>
     }
     else
     {
         <partial name="_Operations" model="Model" />
     }
 </section>
-<nav class="ln-wallet__history-pagination" aria-label="History pages">
+<nav class="ln-wallet__history-pagination" aria-label="@L["History pages"]">
     @if (historyPage.NewerCursor is not null)
     {
-        <a asp-action="History" asp-route-storeId="@Model.StoreId" asp-route-direction="@query.Direction" asp-route-state="@query.State" asp-route-after="@historyPage.NewerCursor" class="btn btn-secondary" rel="prev">Newer operations</a>
+        <a asp-action="History" asp-route-storeId="@Model.StoreId" asp-route-direction="@query.Direction" asp-route-state="@query.State" asp-route-after="@historyPage.NewerCursor" class="btn btn-secondary" rel="prev">@L["Newer operations"]</a>
     }
     @if (historyPage.OlderCursor is not null)
     {
-        <a asp-action="History" asp-route-storeId="@Model.StoreId" asp-route-direction="@query.Direction" asp-route-state="@query.State" asp-route-before="@historyPage.OlderCursor" class="btn btn-secondary" rel="next">Older operations</a>
+        <a asp-action="History" asp-route-storeId="@Model.StoreId" asp-route-direction="@query.Direction" asp-route-state="@query.State" asp-route-before="@historyPage.OlderCursor" class="btn btn-secondary" rel="next">@L["Older operations"]</a>
     }
     @if (query.Before is not null || query.After is not null)
     {
-        <a asp-action="History" asp-route-storeId="@Model.StoreId" asp-route-direction="@query.Direction" asp-route-state="@query.State" class="btn btn-link">Latest operations</a>
+        <a asp-action="History" asp-route-storeId="@Model.StoreId" asp-route-direction="@query.Direction" asp-route-state="@query.State" class="btn btn-link">@L["Latest operations"]</a>
     }
 </nav>
 <p data-history-error role="status" class="ln-wallet__inline-error"></p>
-<p class="ln-wallet__help">Up to @WalletHistoryQuery.PageSize operations per page for this store and connected node. Payments made elsewhere are not included.</p>
+<p class="ln-wallet__help">@L["Up to {0} operations per page for this store and connected node. Payments made elsewhere are not included.", WalletHistoryQuery.PageSize]</p>

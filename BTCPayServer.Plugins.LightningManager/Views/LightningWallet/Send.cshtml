@@ -7,54 +7,67 @@
 @section PageHeadContent {
     <link href="~/vendor/vue-qrcode-reader/vue-qrcode-reader.css" rel="stylesheet" asp-append-version="true" />
 }
-<div class="ln-wallet__page-heading"><h1>@(Model.Preview is null ? "Pay Lightning" : "Review payment")</h1></div>
+<div class="ln-wallet__page-heading"><h1>@(Model.Preview is null ? L["Pay Lightning"].Value : L["Review payment"].Value)</h1></div>
 <div class="ln-wallet__form-grid">
     <section class="ln-wallet__card ln-wallet__form-card">
         @if (!Model.HasPasskey)
         {
-            <div class="ln-wallet__notice ln-wallet__passkey-notice"><span class="ln-wallet__notice-icon" aria-hidden="true"><vc:icon symbol="key" /></span><div><strong>Set up your passkey</strong><p><a asp-controller="UIManage" asp-action="Passkeys">Register a passkey</a> to pay. You can still receive and view your wallet.</p></div></div>
+            <div class="ln-wallet__notice ln-wallet__passkey-notice"><span class="ln-wallet__notice-icon" aria-hidden="true"><vc:icon symbol="key" /></span><div><strong>@L["Set up your passkey"]</strong><p><a asp-controller="UIManage" asp-action="Passkeys">@L["Register a passkey"]</a> @L["to pay. You can still receive and view your wallet."]</p></div></div>
         }
         @if (Model.Preview is { } preview)
         {
-            <div class="ln-wallet__review-amount"><span>You are sending</span><strong>@preview.AmountDisplay</strong><span class="ln-wallet__fiat" data-fiat-sats="@((preview.PaymentAmount.MilliSatoshi / 1000m).ToString(System.Globalization.CultureInfo.InvariantCulture))" hidden></span></div>
+            <div class="ln-wallet__review-amount"><span>@L["You are sending"]</span><strong>@preview.AmountDisplay</strong><span class="ln-wallet__fiat" data-fiat-sats="@((preview.PaymentAmount.MilliSatoshi / 1000m).ToString(System.Globalization.CultureInfo.InvariantCulture))" hidden></span></div>
             <dl class="ln-wallet__review">
-                <div><dt>Description</dt><dd>@(string.IsNullOrEmpty(preview.Description) ? "No description" : preview.Description)</dd></div>
-                <div><dt>Maximum fee</dt><dd>@preview.MaxFeeDisplay<span class="ln-wallet__fiat" data-fiat-sats="@preview.MaxFeeSats" hidden></span></dd></div>
-                <div><dt>Expires</dt><dd><time datetime="@preview.ExpiresAt.ToString("O")" data-local-time>@preview.ExpiresAt.ToString("u")</time></dd></div>
+                <div><dt>@L["Description"]</dt><dd>@(string.IsNullOrEmpty(preview.Description) ? L["No description"].Value : preview.Description)</dd></div>
+                <div><dt>@L["Maximum fee"]</dt><dd>@preview.MaxFeeDisplay<span class="ln-wallet__fiat" data-fiat-sats="@preview.FeeLimitSats?.ToString(System.Globalization.CultureInfo.InvariantCulture)" hidden></span></dd></div>
+                <div><dt>@L["Expires"]</dt><dd><time datetime="@preview.ExpiresAt.ToString("O")" data-local-time>@preview.ExpiresAt.ToString("u")</time></dd></div>
             </dl>
-            <details class="ln-wallet__details"><summary>Recipient node</summary><p class="font-monospace text-break">@preview.Payee</p></details>
-            <div class="ln-wallet__form-note"><span aria-hidden="true"><vc:icon symbol="lock" /></span>Lightning payments are final. Confirm the amount before paying.</div>
+            <details class="ln-wallet__details"><summary>@L["Recipient node"]</summary><p class="font-monospace text-break">@preview.Payee</p></details>
+            <div class="ln-wallet__form-note"><span aria-hidden="true"><vc:icon symbol="lock" /></span>@L["Lightning payments are final. Confirm the amount before paying."]</div>
             @if (Model.ConfirmationId is not null)
             {
                 <form asp-controller="LightningWallet" asp-action="Execute" asp-route-storeId="@Model.StoreId" method="post" class="ln-wallet__confirm" data-challenge-url="@Url.Action("Challenge", "LightningWallet", new { storeId = Model.StoreId })">
                     <input type="hidden" name="confirmationId" value="@Model.ConfirmationId" />
-                    <button type="button" class="btn btn-primary w-100"><span aria-hidden="true"><vc:icon symbol="key" /></span>Confirm with passkey</button>
+                    <button type="button" class="btn btn-primary w-100"><span aria-hidden="true"><vc:icon symbol="key" /></span>@L["Confirm with passkey"]</button>
                 </form>
                 <p class="ln-wallet__payment-message ln-wallet__inline-error" role="status" aria-live="polite"></p>
-                <noscript>JavaScript is required for passkey confirmation.</noscript>
-                <p class="ln-wallet__help">A cancelled passkey prompt sends no payment. If a submitted payment's result is unknown, check History before paying again.</p>
+                <noscript>@L["JavaScript is required for passkey confirmation."]</noscript>
+                <p class="ln-wallet__help">@L["A cancelled passkey prompt sends no payment. If a submitted payment's result is unknown, check History before paying again."]</p>
             }
-            <a asp-controller="LightningWallet" asp-action="Send" asp-route-storeId="@Model.StoreId" class="ln-wallet__text-link">Start over</a>
+            <a asp-controller="LightningWallet" asp-action="Send" asp-route-storeId="@Model.StoreId" class="ln-wallet__text-link">@L["Start over"]</a>
         }
         else
         {
             <form asp-controller="LightningWallet" asp-action="Preview" asp-route-storeId="@Model.StoreId" method="post">
                 <div class="form-group">
-                    <div class="ln-wallet__field-heading"><label for="bolt11" class="form-label">Lightning invoice</label><button type="button" class="btn btn-secondary ln-wallet__scan"><span aria-hidden="true"><vc:icon symbol="scan-qr" /></span>Scan QR</button></div>
-                    <textarea id="bolt11" name="bolt11" class="form-control font-monospace" rows="4" required placeholder="Paste an invoice starting with lnbc…"></textarea>
+                    <div class="ln-wallet__field-heading"><label for="bolt11" class="form-label">@L["Lightning invoice"]</label><button type="button" class="btn btn-secondary ln-wallet__scan"><span aria-hidden="true"><vc:icon symbol="scan-qr" /></span>@L["Scan QR"]</button></div>
+                    <textarea id="bolt11" name="bolt11" class="form-control font-monospace" rows="4" required placeholder="@L["Paste an invoice starting with lnbc…"]"></textarea>
                 </div>
                 <div class="form-group">
-                    <label for="amountSats" class="form-label">Amount</label>
-                    <div class="ln-wallet__unit-input"><input id="amountSats" name="amountSats" class="form-control" inputmode="numeric" type="number" min="1" step="1" placeholder="Use invoice amount" aria-describedby="send-amount-help" /><span>sats</span></div>
-                    <p id="send-amount-help" class="ln-wallet__help">Only for invoices without an amount.</p>
+                    <label for="amountSats" class="form-label">@L["Amount"]</label>
+                    <div class="ln-wallet__unit-input"><input id="amountSats" name="amountSats" class="form-control" inputmode="numeric" type="number" min="1" step="1" placeholder="@L["Use invoice amount"]" aria-describedby="send-amount-help" /><span>sats</span></div>
+                    <p id="send-amount-help" class="ln-wallet__help">@L["Only for invoices without an amount."]</p>
                     <span class="ln-wallet__fiat" data-fiat-input="amountSats" hidden aria-live="polite"></span>
                 </div>
                 <div class="form-group">
-                    <label for="maxFeeSats" class="form-label">Maximum routing fee</label>
-                    <div class="ln-wallet__unit-input"><input id="maxFeeSats" name="maxFeeSats" class="form-control" inputmode="numeric" type="number" min="1" step="1" value="10" required /><span>sats</span></div>
+                    <label for="maxFeeSats" class="form-label">@L["Maximum routing fee"]</label>
+                    @if (Model.SupportsFeePercent)
+                    {
+                        <div class="input-group">
+                            <input id="maxFeeSats" name="maxFeeSats" class="form-control" inputmode="decimal" type="number" min="0.0001" step="0.0001" value="10" required />
+                            <select class="form-select flex-grow-0 w-auto" name="feeUnit" aria-label="@L["Fee unit"]">
+                                <option value="sats">sats</option>
+                                <option value="percent">%</option>
+                            </select>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ln-wallet__unit-input"><input id="maxFeeSats" name="maxFeeSats" class="form-control" inputmode="numeric" type="number" min="1" step="1" value="10" required /><span>sats</span></div>
+                    }
                     <span class="ln-wallet__fiat" data-fiat-input="maxFeeSats" hidden aria-live="polite"></span>
                 </div>
-                <button class="btn btn-primary w-100" type="submit">Review payment<span aria-hidden="true"><vc:icon symbol="caret-right" /></span></button>
+                <button class="btn btn-primary w-100" type="submit">@L["Review payment"]<span aria-hidden="true"><vc:icon symbol="caret-right" /></span></button>
             </form>
         }
     </section>

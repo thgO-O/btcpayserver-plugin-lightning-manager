@@ -3,6 +3,7 @@ using BTCPayServer.Data;
 using BTCPayServer.Lightning;
 using BTCPayServer.Plugins.LightningManager.Wallet;
 using BTCPayServer.Tests;
+using BTCPayServer.Plugins.Translations;
 using Microsoft.Playwright;
 using Microsoft.EntityFrameworkCore;
 using Newtonsoft.Json;
@@ -200,9 +201,42 @@ public partial class LightningManagerPlaywrightTests
             await tester.GoToUrl(root + "history");
             await Expect(tester.Page.Locator(".ln-wallet__operation")).ToHaveCountAsync(0);
             await AssertWalletHistoryAndSharingAsync(tester, root, storeId);
+
+            // Change the operator's account language through BTCPay, leaving the store untouched.
+            var localizer = tester.Server.PayTester.GetService<LocalizerService>();
+            await localizer.CreateTranslation("Wallet Portuguese", "Custom", new LanguageMetadata("pt-BR", false));
+            await tester.GoToUrl("/account");
+            await tester.Page.Locator("#LangTranslation").SelectOptionAsync("Wallet Portuguese");
+            await tester.Page.Locator("#page-primary").ClickAsync();
+            await Expect(tester.Page.Locator("html")).ToHaveAttributeAsync("lang", "pt-BR");
+            await tester.GoToUrl(root + "history?direction=Incoming");
+            await Expect(tester.Page.Locator(".ln-wallet__operation-description small").First).ToContainTextAsync("Entrada");
+            await AssertHistoryFiltersFitAsync(tester.Page);
+            await Expect(tester.Page.Locator("[data-historical-fiat]")).ToHaveTextAsync("≈ USD 12,50");
+            await tester.Page.Locator("[data-historical-fiat]").ClickAsync();
+            await Expect(tester.Page.Locator(".ln-wallet__receipt [data-historical-fiat]")).ToHaveTextAsync("≈ USD 12,50");
+            await tester.GoToUrl(root);
+            await Expect(tester.Page.Locator("[data-historical-fiat]")).ToHaveTextAsync("≈ USD 12,50");
+            await tester.GoToUrl(root + "receive");
+            await tester.Page.Locator("#amountSats").FillAsync("250000");
+            await Expect(tester.Page.Locator("[data-fiat-input=amountSats]")).ToHaveTextAsync("≈ USD 12,50");
+            await tester.GoToUrl(root + "send");
+            await Expect(tester.Page.Locator("html")).ToHaveAttributeAsync("lang", "pt-BR");
+            await tester.Page.Locator("#bolt11").FillAsync("invalid-invoice");
+            await tester.Page.GetByRole(AriaRole.Button, new() { Name = "Revisar pagamento" }).ClickAsync();
+            await Expect(tester.Page.GetByRole(AriaRole.Alert)).ToHaveTextAsync("Fatura BOLT11 inválida.");
+            await tester.GoToUrl(root + "send");
+            await tester.Page.Locator("#bolt11").FillAsync(invoice.BOLT11);
+            await tester.Page.GetByRole(AriaRole.Button, new() { Name = "Revisar pagamento" }).ClickAsync();
+            await Expect(tester.Page.Locator(".ln-wallet__review-amount strong")).ToContainTextAsync("500");
+            await Expect(tester.Page.Locator(".ln-wallet__review")).ToContainTextAsync("Wrong account passkey");
+            await Expect(tester.Page.Locator("[data-fiat-note]")).ToHaveTextAsync("Estimativas pela cotação atual em USD. Pagamentos em sats.");
+            await Expect(tester.Page.GetByRole(AriaRole.Button, new() { Name = "Confirmar com chave de acesso" })).ToBeVisibleAsync();
+            await tester.GoToUrl(ManagerUrl(storeId, "send"));
+            await Expect(tester.Page.GetByRole(AriaRole.Heading, new() { Name = "Enviar pagamento" })).ToBeVisibleAsync();
             await stores.UpdateSetting(storeId, WalletSettings.Key, new WalletSettings { Enabled = false });
             await tester.GoToUrl(root, ignoreResponse: true);
-            await Expect(tester.Page.GetByRole(AriaRole.Alert)).ToHaveTextAsync("Wallet Mode is disabled for this store.");
+            await Expect(tester.Page.GetByRole(AriaRole.Alert)).ToHaveTextAsync("O modo carteira está desativado para esta loja.");
             await Expect(tester.Page.Locator(".ln-wallet__nav [aria-disabled=true]")).ToHaveCountAsync(4);
             await Expect(tester.Page.Locator(".ln-wallet__nav a[href]")).ToHaveCountAsync(0);
 
@@ -231,6 +265,8 @@ public partial class LightningManagerPlaywrightTests
             await db.SaveChangesAsync(token);
         }
         await tester.GoToUrl(root + "history");
+        await Expect(tester.Page.Locator("[data-historical-fiat], [data-fiat-sats]")).ToHaveCountAsync(0);
+        await AssertHistoryFiltersFitAsync(tester.Page);
         var seen = new HashSet<string>();
         foreach (var count in new[] { 50, 50, 25 })
         {
@@ -276,8 +312,10 @@ public partial class LightningManagerPlaywrightTests
             Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
             """);
         await tester.GoToUrl(root + "receive");
-        await tester.Page.Locator("#amountSats").FillAsync("500");
+        // Reopen this invoice after switching the same account to pt-BR.
+        await tester.Page.Locator("#amountSats").FillAsync("250000");
         await tester.Page.GetByRole(AriaRole.Button, new() { Name = "Create invoice", Exact = true }).ClickAsync();
+        await Expect(tester.Page.Locator("[data-historical-fiat]")).ToHaveTextAsync("≈ USD 12.50");
         var share = tester.Page.GetByRole(AriaRole.Button, new() { Name = "Share invoice", Exact = true });
         await Expect(share).ToBeVisibleAsync();
         await share.ClickAsync();
@@ -313,7 +351,7 @@ public partial class LightningManagerPlaywrightTests
         await tester.Page.Locator("#amountSats").FillAsync("100000");
         // Fixed monetary oracle; only locale formatting comes from the browser.
         var expected = await tester.Page.EvaluateAsync<string>("""
-            ({ currency, value }) => '≈ ' + new Intl.NumberFormat(navigator.language, {
+            ({ currency, value }) => '≈ ' + new Intl.NumberFormat(document.documentElement.lang, {
                 style: 'currency', currency, currencyDisplay: 'code',
                 minimumFractionDigits: 2, maximumFractionDigits: 2
             }).format(value)
@@ -323,6 +361,33 @@ public partial class LightningManagerPlaywrightTests
         await Expect(estimate).ToHaveTextAsync(expected);
         await Expect(tester.Page.Locator("[data-fiat-note]")).ToHaveTextAsync(
             $"Estimates at current {currency} quote. Payments in sats.");
+    }
+
+    private static async Task AssertHistoryFiltersFitAsync(IPage page)
+    {
+        var filters = page.Locator(".ln-wallet__history-filters select");
+        await Expect(filters).ToHaveCountAsync(2);
+        foreach (var width in new[] { 320, 390, 440, 456, 480 })
+        {
+            await page.SetViewportSizeAsync(width, 844);
+            // A native select can truncate the selected text even when the page fits.
+            var fits = await filters.EvaluateAllAsync<bool>("""
+                async selects => {
+                    await document.fonts.ready;
+                    const ctx = document.createElement('canvas').getContext('2d');
+                    const actions = selects[0].form.querySelectorAll('.btn');
+                    return document.documentElement.scrollWidth <= innerWidth &&
+                        actions[0].offsetTop === actions[1].offsetTop && selects.every(select => {
+                        const style = getComputedStyle(select);
+                        ctx.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+                        const available = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                        return [...select.options].every(option => ctx.measureText(option.text).width <= available);
+                    });
+                }
+                """);
+            Assert.True(fits, $"A wallet history filter overflows at {width}px.");
+        }
+        await page.SetViewportSizeAsync(1280, 844);
     }
 
     private static async Task AssertResponsiveWalletAsync(PlaywrightTester tester, string root)
@@ -429,6 +494,10 @@ public partial class LightningManagerPlaywrightTests
         await using (var db = tester.Server.PayTester.GetService<WalletDbContextFactory>().CreateContext())
         {
             var receipt = await db.Operations.SingleAsync(x => x.Id == receivedId, token);
+            Assert.NotNull(receipt.FiatQuote);
+            Assert.Equal("USD", receipt.FiatQuote.Currency);
+            Assert.Equal(5000m, receipt.FiatQuote.Rate);
+            Assert.True(receipt.FiatQuote.QuotedAt <= receipt.CreatedAt);
             Assert.Equal(500_000, receipt.AmountMsat);
             Assert.Equal(500_000, receipt.SettledAmountMsat);
             // Simulate a settled invoice recorded before received amounts were persisted.
@@ -440,7 +509,26 @@ public partial class LightningManagerPlaywrightTests
         await using (var db = tester.Server.PayTester.GetService<WalletDbContextFactory>().CreateContext())
             Assert.Equal(500_000, (await db.Operations.SingleAsync(x => x.Id == receivedId, token)).SettledAmountMsat);
         await tester.GoToUrl(root + "history");
-        await Expect(page.Locator($".ln-wallet__operation[href$='/operations/{receivedId}'] .ln-wallet__operation-value strong")).ToHaveTextAsync("500 sats");
+        var entry = page.Locator($".ln-wallet__operation[href$='/operations/{receivedId}']");
+        await Expect(entry.Locator(".ln-wallet__operation-value strong")).ToHaveTextAsync("500 sats");
+        await Expect(entry.Locator("[data-historical-fiat]")).ToContainTextAsync("USD");
+        if (scenario.Name == "CLN")
+        {
+            var storeService = tester.Server.PayTester.GetService<BTCPayServer.Services.Stores.StoreRepository>();
+            var store = (await storeService.FindStore(storeId))!;
+            var blob = store.GetStoreBlob();
+            blob.DefaultCurrency = "EUR";
+            store.SetStoreBlob(blob);
+            await storeService.UpdateStoreBlob(store);
+            await tester.GoToUrl(root);
+            await Expect(page.Locator("[data-fiat-note]")).ToContainTextAsync("EUR");
+            await Expect(entry.Locator("[data-historical-fiat]")).ToContainTextAsync("USD");
+            await entry.ClickAsync();
+            await Expect(page.Locator("[data-historical-fiat]")).ToContainTextAsync("USD");
+            blob.DefaultCurrency = "USD";
+            store.SetStoreBlob(blob);
+            await storeService.UpdateStoreBlob(store);
+        }
 
         var session = await page.Context.NewCDPSessionAsync(page);
         await session.SendAsync("WebAuthn.enable");
@@ -467,9 +555,22 @@ public partial class LightningManagerPlaywrightTests
                 await tester.GoToUrl(root + "send");
                 await page.Locator("#bolt11").FillAsync("lightning:" + invoice.BOLT11);
                 if (amountless) await page.Locator("#amountSats").FillAsync("500");
-                await page.Locator("#maxFeeSats").FillAsync("100");
+                var percentage = amountless && scenario.Managed is BTCPayServer.Lightning.CLightning.CLightningClient;
+                await Expect(page.Locator("[name=feeUnit]")).ToHaveCountAsync(
+                    scenario.Managed is BTCPayServer.Lightning.CLightning.CLightningClient ? 1 : 0);
+                if (percentage)
+                {
+                    var estimate = page.Locator("[data-fiat-input=maxFeeSats]");
+                    await Expect(estimate).ToBeVisibleAsync();
+                    await page.Locator("[name=feeUnit]").SelectOptionAsync("percent");
+                    await Expect(estimate).ToBeHiddenAsync();
+                }
+                await page.Locator("#maxFeeSats").FillAsync(percentage ? "0.4" : "100");
                 await page.GetByRole(AriaRole.Button, new() { Name = "Review payment", Exact = true }).ClickAsync();
                 await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Review payment", Exact = true })).ToBeVisibleAsync();
+
+                if (percentage)
+                    await Expect(page.Locator(".ln-wallet__review")).ToContainTextAsync("0.4% (2 sats)");
 
                 if (!amountless)
                 {
@@ -518,7 +619,7 @@ public partial class LightningManagerPlaywrightTests
 
                 var confirmationId = await page.Locator("[name=confirmationId]").InputValueAsync();
                 var csrf = await page.Locator(".ln-wallet__confirm [name=__RequestVerificationToken]").InputValueAsync();
-                foreach (var field in new[] { "bolt11", "amountSats", "maxFeeSats" })
+                foreach (var field in new[] { "bolt11", "amountSats", "maxFeeSats", "feeUnit" })
                 {
                     var tampered = await page.Context.APIRequest.PostAsync(new Uri(tester.ServerUri, root + "send/execute").ToString(), new()
                     {
@@ -620,7 +721,14 @@ public partial class LightningManagerPlaywrightTests
                 Assert.Equal(LightningInvoiceStatus.Paid, recipientInvoice.Status);
                 Assert.Equal(LightMoney.Satoshis(500), recipientInvoice.AmountReceived);
                 var operationId = Guid.Parse(new Uri(page.Url).Segments.Last());
+                await Expect(page.Locator("[data-historical-fiat]")).ToContainTextAsync("USD");
                 var database = tester.Server.PayTester.GetService<WalletDbContextFactory>();
+                await using (var db = database.CreateContext())
+                {
+                    var stored = await db.Operations.SingleAsync(x => x.Id == operationId, token);
+                    Assert.Equal(percentage ? 0.4m : (decimal?)null, stored.MaxFeePercent);
+                    Assert.Equal(percentage ? null : (long?)100, stored.MaxFeeSats);
+                }
                 var walletService = tester.Server.PayTester.GetService<WalletService>();
                 var stores = tester.Server.PayTester.GetService<BTCPayServer.Services.Stores.StoreRepository>();
                 // Simulate losing the local result after the backend settled, then restarting storage.
