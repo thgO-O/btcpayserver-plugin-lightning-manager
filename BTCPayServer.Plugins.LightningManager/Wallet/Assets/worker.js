@@ -6,16 +6,24 @@ const publicAssets = [offlineUrl, ...['assets/wallet.css', 'assets/wallet.js', '
 self.addEventListener('install', event => {
     event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(publicAssets.map(url => new Request(url, { credentials: 'omit' })))).then(() => self.skipWaiting()));
 });
-self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+async function activateWallet() {
+    // Cache storage is shared across stores. Older releases also used tags like "history-share".
+    const walletCache = /^ln-wallet-\d+\.\d+\.\d+-(?:[a-z-]+-)?(\/.*)$/;
+    const obsolete = (await caches.keys()).filter(name =>
+        name !== cacheName && walletCache.exec(name)?.[1] === root.pathname);
+    await Promise.all(obsolete.map(name => caches.delete(name)));
+    await self.clients.claim();
+}
+self.addEventListener('activate', event => event.waitUntil(activateWallet()));
 self.addEventListener('fetch', event => {
     const request = event.request;
     if (request.method !== 'GET') return;
     const url = new URL(request.url);
     if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname)) return;
     if (publicAssets.includes(url.href)) {
-        event.respondWith(fetch(new Request(request.url, { credentials: 'omit' })).catch(() => caches.match(request.url)));
+        event.respondWith(fetch(new Request(request.url, { credentials: 'omit' })).catch(() => caches.match(request.url, { cacheName })));
     } else if (request.mode === 'navigate') {
         // Only a generic offline page is a fallback. Never store authenticated responses.
-        event.respondWith(fetch(request).catch(() => caches.match(offlineUrl)));
+        event.respondWith(fetch(request).catch(() => caches.match(offlineUrl, { cacheName })));
     }
 });
