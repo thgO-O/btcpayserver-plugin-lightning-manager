@@ -108,6 +108,7 @@ async function checkPaymentFeedback(browser, lostResponse) {
                 assert.deepEqual(await page.evaluate(() => window.sharedData), { text: 'lnbc1invoice' });
                 await page.evaluate(() => window.finishShare());
                 await page.waitForFunction(() => !document.querySelector('[data-share-invoice]').disabled);
+                assert.equal(await share.getAttribute('aria-busy'), null);
                 for (const error of ['AbortError', 'NotAllowedError']) {
                     await page.evaluate(error => window.shareError = error, error);
                     await share.click();
