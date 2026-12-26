@@ -13,7 +13,7 @@
     var incoming = operation.Direction == "Incoming";
     var statusClass = operation.State switch { "Settled" => "success", "Failed" => "error", "Expired" => "muted", _ => "pending" };
     <a asp-controller="LightningWallet" asp-action="Details" asp-route-storeId="@Model.StoreId" asp-route-id="@operation.Id" class="ln-wallet__operation">
-        <span class="ln-wallet__operation-icon @(incoming ? "is-incoming" : "is-outgoing")" aria-hidden="true"><vc:icon symbol="@(incoming ? "payment-receive" : "payment-send")" /></span>
+        <span class="ln-wallet__operation-icon ln-wallet__action-icon @(incoming ? "is-incoming" : "is-outgoing")" aria-hidden="true"><vc:icon symbol="@(incoming ? "payment-receive" : "payment-send")" /></span>
         <span class="ln-wallet__operation-description"><strong>@(string.IsNullOrEmpty(operation.Description) ? (incoming ? L["Lightning invoice"].Value : L["Lightning payment"].Value) : operation.Description)</strong><small>@L[incoming ? "Incoming" : "Payment"] · <time datetime="@operation.CreatedAt.ToString("O")" data-local-time>@operation.CreatedAt.ToString("MMM d, HH:mm 'UTC'", CultureInfo.InvariantCulture)</time></small></span>
         <span class="ln-wallet__operation-value"><strong>@(operation.DisplayAmountMsat is long amount ? (amount / 1000m).ToString("#,0.###", CultureInfo.InvariantCulture) + " sats" : incoming ? L["Received amount unavailable"].Value : L["Paid amount unavailable"].Value)</strong>
             @if (operation.FiatQuote?.Format(operation.DisplayAmountMsat, Model.FiatCulture) is { } estimate)

@@ -10,8 +10,8 @@
             <span class="ln-wallet__fiat" data-fiat-sats="@Model.BalanceSats?.ToString(CultureInfo.InvariantCulture)" hidden></span>
             <p role="status" data-balance-error hidden="@(Model.BalanceSats is not null)">@(Model.BalanceError is null ? null : L[Model.BalanceError].Value)</p>
             <div class="ln-wallet__actions">
-                <a asp-controller="LightningWallet" asp-action="Send" asp-route-storeId="@Model.StoreId" class="btn btn-primary"><span aria-hidden="true"><vc:icon symbol="payment-send" /></span>@L["Pay"]</a>
-                <a asp-controller="LightningWallet" asp-action="Receive" asp-route-storeId="@Model.StoreId" class="btn btn-secondary"><span aria-hidden="true"><vc:icon symbol="payment-receive" /></span>@L["Receive"]</a>
+                <a asp-controller="LightningWallet" asp-action="Send" asp-route-storeId="@Model.StoreId" class="btn btn-primary" data-wallet-destination="@L["Pay"]"><span class="ln-wallet__action-icon" aria-hidden="true"><vc:icon symbol="payment-send" /></span>@L["Pay"]</a>
+                <a asp-controller="LightningWallet" asp-action="Receive" asp-route-storeId="@Model.StoreId" class="btn btn-secondary" data-wallet-destination="@L["Receive"]"><span class="ln-wallet__action-icon" aria-hidden="true"><vc:icon symbol="payment-receive" /></span>@L["Receive"]</a>
             </div>
         </section>
         <details class="ln-wallet__details ln-wallet__shared">
@@ -21,7 +21,7 @@
         @if (!Model.HasPasskey)
         {
             <a class="ln-wallet__setup-card" asp-controller="UIManage" asp-action="Passkeys">
-                <span class="ln-wallet__setup-icon" aria-hidden="true"><vc:icon symbol="key" /></span>
+                <span class="ln-wallet__setup-icon ln-wallet__action-icon" aria-hidden="true"><vc:icon symbol="key" /></span>
                 <span><strong>@L["Set up payments"]</strong><small>@L["Register a passkey to pay. You can already receive."]</small></span>
                 <span aria-hidden="true"><vc:icon symbol="caret-right" /></span>
             </a>

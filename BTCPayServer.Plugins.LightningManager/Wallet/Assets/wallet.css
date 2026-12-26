@@ -14,16 +14,49 @@
 .ln-wallet a { text-decoration: none; }
 .ln-wallet :is(a, button, input, textarea, summary):focus-visible { outline: 3px solid var(--wallet-focus); outline-offset: 4px; }
 .ln-wallet [hidden] { display: none !important; }
-/* Native navigations keep the current page readable; only the destination and an indeterminate line signal the wait. */
-.ln-wallet__progress { position: fixed; top: env(safe-area-inset-top, 0px); left: 0; right: 0; z-index: 1050; height: 3px; overflow: hidden; pointer-events: none; opacity: 0; background: color-mix(in srgb, var(--wallet-accent) 20%, transparent); transition: opacity .2s; }
-.ln-wallet__progress::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: 0 3px 3px 0; background: var(--wallet-accent); animation: wallet-progress 1.2s ease-in-out infinite; }
-.ln-wallet[data-navigating] .ln-wallet__progress { opacity: 1; transition-delay: .15s; }
-@keyframes wallet-progress { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-.ln-wallet a[data-pending] { cursor: progress; }
-.ln-wallet :is(.ln-wallet__nav a, .ln-wallet__icon-button)[data-pending] { color: var(--wallet-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wallet-accent) 60%, transparent); }
-.ln-wallet :is(.ln-wallet__nav a, .ln-wallet__icon-button)[data-pending] > span:first-child { position: relative; }
-.ln-wallet :is(.ln-wallet__nav a, .ln-wallet__icon-button)[data-pending] > span:first-child::after { content: ""; position: absolute; top: -.125rem; right: -.25rem; width: .5rem; height: .5rem; border: 1px solid var(--btcpay-body-bg); border-radius: 50%; background: var(--wallet-accent); animation: wallet-pending .7s ease-in-out infinite alternate; }
-@keyframes wallet-pending { from { opacity: .3; } }
+/* Keep feedback in the tapped control. Never cover an amount or move the label. */
+.ln-wallet :is(a[href], button, summary) { touch-action: manipulation; }
+.ln-wallet :is(a[href], button:enabled, summary):active:not([aria-busy="true"]) { opacity: .75; }
+.ln-wallet [aria-busy="true"] { cursor: progress; }
+.ln-wallet__idle { display: contents; }
+.ln-wallet button[aria-busy="true"] .ln-wallet__idle,
+.ln-wallet__confirm button[aria-busy="true"] > span { display: none; }
+
+.ln-wallet__action-icon, .ln-wallet__tab-icon { position: relative; display: grid; place-items: center; }
+[aria-busy="true"] > .ln-wallet__action-icon .icon,
+.ln-wallet__tab-icon:has(.ln-wallet__busy-logo) .icon { visibility: hidden; }
+[aria-busy="true"] > .ln-wallet__action-icon::after,
+.ln-wallet button[aria-busy="true"]:has([data-wallet-busy])::before,
+.ln-wallet__confirm button[aria-busy="true"]::before,
+.ln-wallet [data-share-invoice][aria-busy="true"]::before {
+    content: "";
+    flex: none;
+    width: .95rem;
+    height: 1.25rem;
+    background: currentColor;
+    clip-path: polygon(52% 0, 96% 0, 60% 39%, 98% 39%, 14% 100%, 38% 56%, 2% 56%);
+    animation: wallet-charge 1.1s ease-in-out infinite;
+}
+[aria-busy="true"] > .ln-wallet__action-icon::after { position: absolute; inset: 0; margin: auto; }
+@keyframes wallet-charge {
+    0%, 100% { transform: scale(.92); opacity: .75; }
+    45%, 60% { transform: scale(1.05); opacity: 1; }
+}
+.ln-wallet :is(.ln-wallet__operation, .ln-wallet__setup-card, .ln-wallet__icon-button)[aria-busy="true"] {
+    background: var(--wallet-tint);
+}
+.ln-wallet a[aria-busy="true"]:not(:has(> .ln-wallet__action-icon, > .ln-wallet__tab-icon)),
+.ln-wallet__history-filters button[aria-busy="true"] {
+    text-decoration: underline;
+    text-underline-offset: .25em;
+}
+.ln-wallet .btn-secondary[aria-busy="true"] { background-color: var(--wallet-tint); }
+.ln-wallet .btn[aria-busy="true"] {
+    background-image: linear-gradient(110deg, transparent 35%, color-mix(in srgb, currentColor 13%, transparent) 50%, transparent 65%);
+    background-size: 300% 100%;
+    animation: wallet-sweep 1.4s ease-in-out infinite;
+}
+@keyframes wallet-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
 .ln-wallet__skip { position: fixed; left: 1rem; top: -5rem; z-index: 1100; padding: .75rem 1rem; background: var(--btcpay-body-bg); color: var(--wallet-text); }
 .ln-wallet__skip:focus { top: 1rem; }
 .ln-wallet__header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: 1.5rem; }
@@ -40,9 +73,21 @@
 .ln-wallet__header-actions a:hover, .ln-wallet__icon-button[aria-current] { background: var(--wallet-surface); color: var(--wallet-text); }
 .ln-wallet__nav { display: flex; gap: .5rem; padding: .375rem; margin-bottom: 2rem; border-radius: 1rem; background: var(--wallet-surface); width: fit-content; }
 .ln-wallet__nav a { display: flex; align-items: center; justify-content: center; gap: .5rem; padding: .625rem 1.25rem; min-height: 44px; font-size: .875rem; font-weight: 600; border-radius: .75rem; color: var(--wallet-muted); }
-.ln-wallet__nav a[aria-current="page"] { background: var(--btcpay-body-bg); color: var(--wallet-text); box-shadow: 0 1px 4px #00000010; }
+.ln-wallet__nav:not(:has([aria-busy="true"])) a[aria-current="page"],
+.ln-wallet__nav a[aria-busy="true"] { background: var(--btcpay-body-bg); color: var(--wallet-text); box-shadow: 0 1px 4px #00000010; }
 .ln-wallet__nav a:hover { color: var(--wallet-text); }
 .ln-wallet__nav a[aria-disabled="true"] { opacity: .55; cursor: default; }
+.ln-wallet__nav a[aria-busy="true"] .ln-wallet__tab-icon {
+    background: var(--btcpay-brand-dark, #0f3b21);
+    box-shadow: 0 0 0 .25rem var(--btcpay-brand-dark, #0f3b21);
+    border-radius: 50%;
+}
+.ln-wallet__busy-logo {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+}
+.ln-wallet__busy-logo > use { display: none; }
 .ln-wallet__content { outline: none; }
 .ln-wallet__page-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; max-width: 36rem; }
 .ln-wallet__page-heading h1 { font-size: 1.875rem; letter-spacing: -.045em; line-height: 1.25; margin: 0; font-weight: 700; }
@@ -207,9 +252,33 @@
     .ln-wallet__operation-icon { width: 2.25rem; height: 2.25rem; }
     .ln-wallet__operation small { font-size: .625rem; }
     .ln-wallet__nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 100; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; width: 100%; margin: 0; padding: .625rem .75rem calc(.625rem + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--wallet-line); border-radius: 0; background: var(--btcpay-body-bg); }
-    .ln-wallet__nav a { flex-direction: column; gap: .25rem; min-height: 52px; padding: .375rem .25rem; font-size: .6875rem; }
-    .ln-wallet__nav a[aria-current="page"] { box-shadow: none; background: var(--wallet-tint); }
+    .ln-wallet__nav a { flex-direction: column; gap: .1875rem; min-height: 52px; padding: 0; font-size: .75rem; }
     .ln-wallet__nav .icon { width: 1.375rem; height: 1.375rem; }
+    .ln-wallet__nav .ln-wallet__tab-icon {
+        width: min(3.5rem, 100%);
+        height: 1.875rem;
+        border-radius: 1rem;
+        transition: transform .18s cubic-bezier(.2, .85, .25, 1.3);
+    }
+    .ln-wallet__nav a[href]:active:not([aria-busy="true"]) .ln-wallet__tab-icon {
+        background-color: var(--wallet-tint);
+        transform: scale(.9);
+        transition-duration: .08s;
+    }
+    .ln-wallet__nav:not(:has([aria-busy="true"])) a[aria-current="page"],
+    .ln-wallet__nav a[aria-busy="true"] {
+        box-shadow: none;
+        background: none;
+        color: color-mix(in srgb, var(--wallet-accent) 55%, var(--wallet-text));
+    }
+    .ln-wallet__nav:not(:has([aria-busy="true"])) a[aria-current="page"] .ln-wallet__tab-icon {
+        background-color: color-mix(in srgb, var(--btcpay-brand-primary) 16%, transparent);
+    }
+    .ln-wallet__nav a[aria-busy="true"] .ln-wallet__tab-icon {
+        box-shadow: none;
+        border-radius: 1rem;
+    }
+    .ln-wallet__busy-logo { height: 1.375rem; }
     .ln-wallet__footer { display: block; margin-top: 2rem; }
     .ln-wallet__powered { display: block; padding-top: .75rem; }
     .ln-wallet__review > div { font-size: .75rem; }
@@ -228,5 +297,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
     .ln-wallet *, .ln-wallet *::before, .ln-wallet *::after { transition: none !important; animation: none !important; }
-    .ln-wallet__progress::before { width: 100%; border-radius: 0; }
+    .ln-wallet__busy-logo > g { display: none; }
+    .ln-wallet__busy-logo > use { display: block; }
+    .ln-wallet__nav a[href]:active:not([aria-busy="true"]) .ln-wallet__tab-icon { transform: none; }
 }
